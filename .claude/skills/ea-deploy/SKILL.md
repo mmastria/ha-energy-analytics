@@ -6,7 +6,7 @@ description: Leva uma mudança de custom_components/ até o Home Assistant de pr
 # Deploy da `energy_analytics` para o HA
 
 **A entrega é o HACS, e o HACS baixa do GitHub.** Não há shell no servidor nem cópia direta de
-arquivo — o `.mcp.json` carrega só o `ha-mcp`. Logo, **o `git push` é o deploy**: o que não está em
+arquivo — o único servidor MCP aqui é o `ha-mcp`. Logo, **o `git push` é o deploy**: o que não está em
 `github.com/mmastria/ha-energy-analytics` não existe para o HA.
 
 ## Regras

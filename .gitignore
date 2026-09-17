@@ -11,7 +11,7 @@ __pycache__/
 !.claude/output/.gitkeep
 
 # nunca versionar credencial de MCP
-# .mcp.json carrega o token do proxy do HA no próprio URL — este repo é público
+# não recriar .mcp.json: os servidores MCP vivem só na config do app desktop do Claude
 .mcp.json
 .mcp.local.json
 .claude/settings.local.json

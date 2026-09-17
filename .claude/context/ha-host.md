@@ -8,8 +8,8 @@ esperado.
 
 ## Acesso — só MCP
 
-**Não há shell no servidor** — nem leitura ou escrita de arquivo do host. O `.mcp.json` traz **um**
-servidor:
+**Não há shell no servidor** — nem leitura ou escrita de arquivo do host. A config do app desktop do
+Claude traz **um** servidor para este projeto:
 
 | o quê | como |
 |---|---|
