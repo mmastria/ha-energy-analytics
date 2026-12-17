@@ -147,7 +147,7 @@ Roteamento completo: **`.claude/HARNESS.md`**. Comece por lá em tarefa não-tri
 
 ## Estado (conferido 2026-08-02 pelo `ha-mcp`; Planner ainda **não** implantado)
 
-O código do Planner (versão **0.5.0**, branch `planner-2026-12-17`) está escrito e testado nas partes
+O código do Planner (versão **0.5.1**, branch `planner-2026-12-17`) está escrito e testado nas partes
 puras, mas **nunca rodou no HA**: view, entidades, WS e telas só se provam depois do `/ea-deploy` +
 `/ea-verify`. Falta também criar a automação **"EDP / Lê Contas"** (folder_watcher em `/media/EDP`
 → `energy_analytics.ler_contas`). O bloco abaixo descreve o que estava instalado em 2026-08-02.

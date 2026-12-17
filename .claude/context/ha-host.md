@@ -8,15 +8,11 @@ esperado.
 
 ## Acesso — MCP (API do HA e SSH ao host)
 
-<<<<<<< HEAD
-**Não há shell no servidor** — nem leitura ou escrita de arquivo do host. A config do app desktop do
-Claude traz **um** servidor para este projeto:
-=======
+A config do app desktop do Claude traz **um** servidor para este projeto (`ha-mcp`), além do `ha-ssh`.
 Desde 2026-12-17 **há acesso SSH ao host** pelo MCP **`ha-ssh`** (leitura e comandos, estes com
 aprovação do usuário) — útil para ver `/media/EDP`, o `contas.json` e os logs do host. **Continua
 sem existir caminho para copiar código para o servidor**: a entrega é só pelo HACS (abaixo). Não
 use o SSH para editar `custom_components/` no host.
->>>>>>> planner-0.5.0
 
 | o quê | como |
 |---|---|
