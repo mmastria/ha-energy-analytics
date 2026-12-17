@@ -55,7 +55,7 @@ A curva desenhada é **regressão polinomial por trecho** (OLS, grau por AICc), 
 10. **Python local = `uv`, na versão do HA. SEMPRE.** Nada de `python3` do sistema: todo código
     Python que rodar aqui — validação, exercício do `fit.py`, script solto — vai por
     **`uv run`**. O interpretador do `.venv` tem que ser o **mesmo que o HA executa**
-    (`python_version` do system health; hoje **3.14.6**), porque é ele que roda a integração —
+    (`python_version` do system health; o HA está em 3.14.10 e o uv só baixa até 3.14.7 no macOS, então o `.venv` fica em **3.14.6**: mesma série, patch diferente aceito, ver `decisions.md`), porque é ele que roda a integração —
     validar noutro é validar contra alvo que não existe. Antes de mexer, confira com **`/ea-env`**;
     quando o HA mudar de versão, o `/ea-env` apaga o `.venv` e o recria na versão nova.
 

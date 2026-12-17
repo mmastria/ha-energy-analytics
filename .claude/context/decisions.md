@@ -124,3 +124,9 @@ Alto volta a R$ 1.214,06 / 1.301,19 (+R$ 103,9 / +101,8); Médio e Baixo não mu
 **Decisão:** manter a calibração pela janela inteira da conta (mais fiel à fatura). A tolerância de R$ 5 do
 spec §7 não vale para janeiro; custo fixo bate (R$ 141,69 contra ≈ R$ 133 + trecho após a última conta).
 
+## Python local: mesma série do HA, patch pode divergir — 2026-12-17
+
+O HA roda 3.14.10; o uv só baixa até 3.14.7 para macOS (arm64), então o `.venv` fica em 3.14.6
+(`.python-version`). Aceito: é a mesma série 3.14 e a integração não usa nada que mude entre patches.
+Quando o uv oferecer o patch do HA, o `/ea-env` recria o `.venv` nele.
+
