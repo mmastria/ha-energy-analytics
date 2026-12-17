@@ -210,7 +210,8 @@ período simulado + média diária do último mês × dias que faltam para 365.
 1. Checagem estática do repo (`py_compile`, `json.tool`, `node --check`).
 2. **Paridade com o protótipo:** `planner_data` de 01/01 a 16/12/2026 + regras do estudo →
    mesmos números do artifact (tolerância 0,5 % nos kWh e R$ 5 no anual; a diferença esperada vem
-   só da troca `bills.json` → `contas.json`).
+   só da troca `bills.json` → `contas.json`). **Resultado (2026-12-17): kWh dentro de 0,5 %; o R$ anual
+   ficou ≈ R$ 104 abaixo do artifact (Alto, janeiro) — diferença aceita, ver `decisions.md`.**
 3. Leitor sobre as 11 contas reais de `/media/EDP`: 11 válidas, `contas.json` igual ao da carga
    inicial (exceto `gerado_em`).
 4. `/ea-verify` (aba Analytics continua passando nos passos 1–5) + Planner abre, simula, aplica.

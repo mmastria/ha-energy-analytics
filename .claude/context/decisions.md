@@ -112,3 +112,15 @@ Três regras que valiam sem exceção até aqui passam a ter uma, **só estas**:
 - Sem nova tentativa se o `import()` de uma aba falha.
 - `aviso_contas` aparece duplicado (backend e notas da tela).
 - `esc()` não é aplicado a `dmy`/`res.total` no HTML montado (M3): dados vêm do backend/simulação, não de usuário, mas vale fechar.
+
+## Calibração da conta de janeiro — aceita em 2026-12-17
+
+A paridade do Planner (01/01–16/12/2026) deu R$ 2.993,79 / 3.358,62 (sem / com custo variável) contra
+R$ 3.097 / 3.464 do artifact: ≈ R$ 104 a menos, **todo no grupo Alto (janeiro)**. Causa: a conta de janeiro
+cobre 24/12–26/01 (33 dias, 829 kWh). O protótipo lançava 26/33 dela à mão, supondo consumo uniforme
+(`fg` ≈ 1,065); o leitor calibra contra o HA nos 33 dias reais (`fg` = 0,874), e 25–31/12 consumiram
+≈ 48 kWh/dia de rede (o dobro da média da conta). Reproduzido: com o `fg`/`fx` de janeiro do protótipo o
+Alto volta a R$ 1.214,06 / 1.301,19 (+R$ 103,9 / +101,8); Médio e Baixo não mudam.
+**Decisão:** manter a calibração pela janela inteira da conta (mais fiel à fatura). A tolerância de R$ 5 do
+spec §7 não vale para janeiro; custo fixo bate (R$ 141,69 contra ≈ R$ 133 + trecho após a última conta).
+
