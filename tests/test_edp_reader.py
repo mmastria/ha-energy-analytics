@@ -101,7 +101,7 @@ class Montar(unittest.TestCase):
 
     def _xml(self, ref, ini, fim, extra=""):
         t = (_fix().replace("202611", ref.replace("-", ""))
-             .replace("2026-10-28", ini).replace("2026-11-26", fim) + extra)
+             .replace("2026-11-26", "@FIM@").replace("2026-10-28", ini).replace("@FIM@", fim) + extra)
         with open(os.path.join(self.tmp, ref + ".xml"), "w", encoding="utf-8") as f:
             f.write(t)
 
@@ -134,6 +134,30 @@ class Montar(unittest.TestCase):
         a, b = d["contas"]
         self.assertTrue(a["validacao"]["ok"])
         self.assertIs(b["validacao"]["ok"], False)
+
+    def test_continuidade_some_ao_preencher_lacuna(self):
+        self._xml("2026-10", "2026-09-28", "2026-10-28")
+        self._xml("2026-12", "2026-11-26", "2026-12-26")  # falta novembro
+        d1 = r.montar(self.tmp, None)
+        self.assertIs(d1["contas"][1]["validacao"]["ok"], False)
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        d2 = r.montar(self.tmp, d1)
+        self.assertEqual(d2["lidas_agora"], ["2026-11"])
+        self.assertEqual([c["referencia"] for c in d2["contas"]], ["2026-10", "2026-11", "2026-12"])
+        self.assertTrue(all(c["validacao"]["ok"] for c in d2["contas"]), d2["contas"][2]["validacao"])
+
+    def test_arquivos_ruins_nao_abortam(self):
+        self._xml("2026-10", "2026-09-28", "2026-10-28")
+        sem_vnf = _fix().replace("<vNF>242.06</vNF>", "").replace("202611", "202609")
+        with open(os.path.join(self.tmp, "2026-09.xml"), "w", encoding="utf-8") as f:
+            f.write(sem_vnf)
+        with open(os.path.join(self.tmp, "2026-08.pdf"), "wb") as f:
+            f.write(b"lixo" * 200)
+        d = r.gravar(self.tmp)
+        self.assertEqual([c["referencia"] for c in d["contas"]], ["2026-10"])
+        self.assertEqual(sorted(x["arquivo"] for x in d["falhas"]), ["2026-08", "2026-09"])
+        self.assertTrue(all(set(x) == {"arquivo", "motivo"} for x in d["falhas"]))
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "contas.json")))
 
     def test_referencia_do_arquivo(self):
         self.assertEqual(r.referencia_do_arquivo("/x/2026-03.pdf"), "2026-03")

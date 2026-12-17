@@ -235,12 +235,15 @@ def ler_conta(base: str) -> dict | None:
     return c
 
 
+_PREF_CONT = "período começa em"
+
+
 def montar(pasta: str, anterior: dict | None = None) -> dict:
     """Lê todas as contas da pasta. Contas já lidas com os mesmos arquivos são reaproveitadas."""
     antigas = {c["referencia"]: c for c in (anterior or {}).get("contas", [])}
     bases = sorted({os.path.splitext(f)[0] for f in os.listdir(pasta)
                     if re.fullmatch(r"\d{4}-\d\d\.(pdf|xml)", f)})
-    contas, novas = [], []
+    contas, novas, falhas = [], [], []
     for b in bases:
         ref = b
         caminho = os.path.join(pasta, b)
@@ -249,20 +252,27 @@ def montar(pasta: str, anterior: dict | None = None) -> dict:
         if velha and {k: v["sha256"] for k, v in velha.get("arquivos", {}).items()} == shas:
             contas.append(velha)
             continue
-        c = ler_conta(caminho)
+        try:
+            c = ler_conta(caminho)
+        except Exception as e:  # arquivo ruim não aborta a varredura; só a classe do erro, sem dados
+            falhas.append({"arquivo": b, "motivo": type(e).__name__})
+            continue
         if c:
             c["confirmada"] = bool(velha and velha.get("confirmada"))
             contas.append(c)
             novas.append(ref)
     contas.sort(key=lambda c: c["referencia"])
-    for a, b in zip(contas, contas[1:]):  # continuidade dos períodos
+    for c in contas:  # observações de continuidade são recalculadas a cada execução (não ficam no cache)
+        v = c["validacao"]
+        v["observacoes"] = [o for o in v["observacoes"] if not o.startswith(_PREF_CONT)]
+        v["ok"] = not v["observacoes"]
+    for a, b in zip(contas, contas[1:]):
         ia, ib = a.get("periodo", {}).get("fim"), b.get("periodo", {}).get("inicio")
-        msg = f"período começa em {ib}, a conta anterior termina em {ia}"
-        if ia and ib and ia != ib and msg not in b["validacao"]["observacoes"]:
-            b["validacao"]["observacoes"].append(msg)
+        if ia and ib and ia != ib:
+            b["validacao"]["observacoes"].append(f"{_PREF_CONT} {ib}, a conta anterior termina em {ia}")
             b["validacao"]["ok"] = False
     return {"schema": SCHEMA, "gerado_em": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-            "distribuidora": "EDP São Paulo", "contas": contas, "lidas_agora": novas}
+            "distribuidora": "EDP São Paulo", "contas": contas, "lidas_agora": novas, "falhas": falhas}
 
 
 def referencia_do_arquivo(path: str) -> str | None:
