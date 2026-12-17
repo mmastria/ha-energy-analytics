@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nf3eProc xmlns="http://www.portalfiscal.inf.br/nf3e" versao="1.00">
+<NF3e><infNF3e versao="1.00" Id="NF3e00000000000000000000000000000000000000000000">
+<ide><cUF>35</cUF><mod>66</mod><serie>1</serie><nNF>123456789</nNF><dhEmi>2026-11-27T10:00:00-03:00</dhEmi></ide>
+<dest><xNome>FULANO TESTE</xNome><CPF>00000000000</CPF><enderDest><xLgr>RUA FICTICIA</xLgr><nro>0</nro></enderDest></dest>
+<acessante><idAcesso>0000000000</idAcesso><tpModTar>01</tpModTar></acessante>
+<det nItem="1"><prod><cProd>0605</cProd><xProd>TUSD - Energia Ativa Fornecida</xProd><uMed>2</uMed><qFaturada>476.0000</qFaturada><vItem>0.60266807</vItem><vProd>286.87</vProd></prod><imposto><ICMS00><vICMS>51.64</vICMS></ICMS00></imposto><gTarif><vTarifHom>0.45667000</vTarifHom></gTarif></det>
+<det nItem="2"><prod><cProd>0601</cProd><xProd>TE - Energia Ativa Fornecida</xProd><uMed>2</uMed><qFaturada>476.0000</qFaturada><vItem>0.42655462</vItem><vProd>203.04</vProd></prod><imposto><ICMS00><vICMS>36.55</vICMS></ICMS00></imposto><gTarif><vTarifHom>0.33003000</vTarifHom></gTarif></det>
+<det nItem="3"><prod><cProd>ZC5184</cProd><xProd>TUSD - En. At. Inj. mUC mPT GDII 11/2026</xProd><uMed>2</uMed><qFaturada>334.0000</qFaturada><vItem>0.37543000</vItem><vProd>125.39</vProd></prod><imposto><ICMS00><vICMS>22.57</vICMS></ICMS00></imposto><gTarif><vTarifHom>0.34373551</vTarifHom></gTarif></det>
+<det nItem="4"><prod><cProd>ZC5284</cProd><xProd>TE - En. At. Inj. mUC mPT GDII 11/2026</xProd><uMed>2</uMed><qFaturada>334.0000</qFaturada><vItem>0.42654000</vItem><vProd>142.46</vProd></prod><imposto><ICMS00><vICMS>25.64</vICMS></ICMS00></imposto><gTarif><vTarifHom>0.33003000</vTarifHom></gTarif></det>
+<det nItem="5"><prod><cProd>0807</cProd><xProd>Contribuição de Ilum. Pública - Lei Municipal</xProd><uMed>1</uMed><qFaturada>1</qFaturada><vItem>20.00</vItem><vProd>20.00</vProd></prod><imposto></imposto></det>
+<total><vICMS>40.00</vICMS><vNF>242.06</vNF></total>
+<gFat><CompetFat>202611</CompetFat><dVencFat>2026-12-10</dVencFat><dProxLeitura>2026-12-28</dProxLeitura></gFat>
+<gMed><dMedAnt>2026-10-28</dMedAnt><dMedAtu>2026-11-26</dMedAtu></gMed>
+</infNF3e></NF3e>
+<protNF3e><infProt><cStat>100</cStat></infProt></protNF3e>
+</nf3eProc>
