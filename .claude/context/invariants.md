@@ -7,6 +7,8 @@ comandos — **não renumere**.
 
 **1. SOMENTE LEITURA.** A integração só emite `SELECT`. Nenhum `INSERT`/`UPDATE`/`DELETE`, em
 lugar nenhum, jamais. O alvo é o **recorder de produção**.
+Exceção aprovada em 2026-12-17: escrita **fora do banco** (Store/entidades do Planner e arquivos em
+`/media/EDP`) — ver `decisions.md`. O recorder segue só `SELECT`.
 ⚠️ `session_scope(read_only=True)` **NÃO** é barreira de escrita — o próprio HA documenta que ele
 só sinaliza que a sessão dispensa commit. A garantia aqui é o **código**, não a flag.
 
@@ -45,7 +47,10 @@ amplitude)`, ≤20 % do trecho, com refit sem os descartados. Vale para a REGRES
 a **média entre dias usa TODOS os pontos** (é média dos dados, não do ajuste). **Não criar um
 segundo critério de outlier no front.**
 
-## Front (`www/panel.js`)
+## Front do Analytics (`www/analytics.js`)
+
+> Desde 2026-12-17 estas invariantes valem para o `analytics.js` (o painel original, movido sem
+> mudança de lógica). O `panel.js` agora é só o invólucro das abas e obedece a H1.
 
 **7b. Toggle é aparência, nunca cálculo.** `Pontos` / `Curva` / `Média` só mostram ou escondem
 série. A linha de média desenha **SEMPRE `m.curve`** — já houve o bug de ela cair para `m.points`
@@ -104,3 +109,38 @@ Ver `architecture.md`.
 
 **H5. `max_days` chega como `float`.** O `NumberSelector` devolve `15.0`; sempre `int(...)`, senão
 a mensagem de erro sai "60.0". (A entry viva hoje tem `max_days: 15.0`.)
+
+## Planner (2026-12-17)
+
+**P1. `planner_sim.js` é porte numérico do `sim.js` do protótipo.** Os números do plano oficial saem
+dele; não "melhorar" a lógica. `R.socMax` ("SOC meta") e `R.socMin` chegam como **FRAÇÃO** (0.95),
+internamente viram % — passar 95 vira 9500 % sem erro. SOC mínimo ≥ SOC meta retorna
+`{invalid: true, motivo}` e **não simula**; `D.cost === null` zera R$ (`rsC`, `rsB`, `dec`, `fixed`
+= `null`) sem lançar. O protótipo deixa a energia acima da meta (recarga a 100 %) ser descarregada
+**antes** de `inicio_descarga`; o piso por hora só vale dali em diante — mantido de propósito.
+Colunas de `h`: `[rede importada, exportada, solar, carga bat., descarga bat., backup]`.
+
+**P2. Uma instância do `RulesStore`, carregada uma vez, antes das plataformas.** Registrada em
+`hass.data` antes de qualquer `await` e carregada sob `asyncio.Lock`; `async_setup_entry` chama
+`rules.async_get_rules` antes de `async_forward_entry_setups`. Senão `number` e `switch` correm e
+criam dois stores (bug real). Toda escrita de regra passa por `rules.async_aplicar` (valida, grava,
+dispara o dispatcher) — nunca mexer em `store.valores` por fora.
+
+**P3. A view recebe `hass` no construtor.** `BillsUploadView(hass)`; nunca `request.app["hass"]`
+(AppKey no HA 2026.x). Registrar a view e o serviço uma vez por processo (flags em `hass.data`).
+
+**P4. Conta nunca é sobrescrita, e o nome vem do conteúdo.** Gravação *no-clobber* (`os.link`, senão
+`open(..., "xb")`); a referência `AAAA-MM` é lida do **arquivo**, o nome enviado só escolhe o parser
+(extensão). Mesmo mês+formato com conteúdo diferente → recusa (409). XML prevalece sobre PDF.
+`contas.json` só por `.tmp` + `os.replace` e **nunca** com dado pessoal. Tudo isso no executor
+**geral**, sob o lock de `bills_api`.
+
+**P5. A versão mora em dois lugares:** `manifest.json` e `const.VERSION` (cache-busting `?v=`).
+`tests/test_const.py` guarda a igualdade; bump é dos dois juntos. Idem `pypdf`: mesma versão exata
+em `manifest.json` e no `pyproject.toml`.
+
+**P6. `analytics.js` é cópia fiel do painel antigo** (só o cabeçalho e o `customElements.define`
+mudaram). Não editar casualmente; quem mexe segue 7b–11 e H1.
+
+**P7. `planner_data` tem teto próprio** (`PLANNER_MAX_DAYS = 366`), espelhado em `planner.js`; não
+usa `max_days` das opções. Período padrão: 365 dias até ontem.

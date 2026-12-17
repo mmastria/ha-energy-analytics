@@ -12,29 +12,43 @@ diários de 24 h** das entidades do painel de Energia (5 fontes + 28 devices), l
 Serve para comparar o **formato** do dia (quando a casa consome), não o total do mês. Totais por
 dia/mês/ano são do painel de Energia oficial do HA.
 
+O painel tem **duas abas**: **Planner** (1ª, padrão) e **Analytics** (o painel original). O Planner
+simula **no navegador** as regras de carga/descarga da bateria sobre os dados horários reais, expõe
+as regras como **16 entidades** `number`/`switch` e lê as **contas da EDP** de `/media/EDP`
+(XML NF3e ou PDF) para dar preço ao kWh. Decisões e exceções de 2026-12-17: `decisions.md`.
+
 A curva desenhada é **regressão polinomial por trecho** (OLS, grau por AICc), não interpolação.
 
 ## ⚠️ Regras duras
 
-1. **SOMENTE LEITURA sobre produção.** Nenhum `INSERT`/`UPDATE`/`DELETE`, nunca.
+1. **SOMENTE LEITURA sobre o banco de produção.** Nenhum `INSERT`/`UPDATE`/`DELETE`, nunca.
    `session_scope(read_only=True)` **não** é barreira — a garantia é o código só emitir SELECT.
-2. **Antes de mexer em `fit.py`, `series.py` ou `www/panel.js`, leia
+   *Exceção aprovada em 2026-12-17:* a integração agora também escreve **fora do banco** — o
+   `Store` das regras do Planner, as entidades `number`/`switch` e, em `/media/EDP`, as contas
+   enviadas (`AAAA-MM.pdf|xml`, sem sobrescrever) e o índice `contas.json`. O recorder continua só `SELECT`.
+2. **Antes de mexer em `fit.py`, `series.py`, `www/analytics.js`, `www/planner_sim.js` ou `www/planner.js`, leia
    `.claude/context/invariants.md`.** Cada invariante é um bug real já pago. Um `setOption` sem
    `min`/`max` explícito ou um `build()` dentro do `datesChanged` regride o painel sem erro nenhum.
+   (As de UI 7b–11 valem para o `analytics.js`; o `panel.js` agora é só o invólucro das abas.)
 3. **`fit.py` e `palette.py` são idênticos, byte a byte, à implementação de referência** usada em
    `ea-parity-check`. Editar qualquer um dos dois quebra a paridade e a regra de cor do HA.
 4. **Executores separados:** SQL no executor do **recorder**, regressão no executor **geral**.
-   Juntar os dois segura a gravação de estados do HA.
+   Juntar os dois segura a gravação de estados do HA. Vale também para o Planner: o SQL de
+   `planner_data` vai no do recorder; leitura/parse das contas e a montagem do payload, no geral.
 5. **Nada de I/O bloqueante no event loop** — sem `open()`/`json.load()`/`connect()` em import ou
-   em `async_setup_entry`. HA 2026.x levanta erro, não warning.
+   em `async_setup_entry`. HA 2026.x levanta erro, não warning. Vale para o arquivo das contas
+   (`edp_reader`, upload, `contas.json`): sempre `hass.async_add_executor_job`.
 6. **A entrega é HACS, e HACS baixa do GitHub — não do seu disco.** Mudança só chega no HA depois
    de `git push` para `github.com/mmastria/ha-energy-analytics`. Commit não empurrado é mudança que
    não existe para o HA. Ver `.claude/context/ha-host.md` e a skill `ea-deploy`.
-7. **Não há acesso ao servidor.** Tudo que toca o HA passa pelo MCP `ha-mcp` ou pelo navegador —
-   não há shell, arquivo do host nem banco alcançável daqui.
+7. **O acesso ao servidor é por MCP e a entrega continua só pelo HACS.** `ha-mcp` e o navegador
+   para o HA; `ha-ssh` para o host (leitura e comandos com aprovação, p.ex. `/media/EDP`). Não há
+   shell livre nem cópia de arquivo para o servidor: **código só chega por `git push` + HACS**.
 8. **Git aqui é normal** (o bloqueio de git é hook do outro repo, não deste).
 9. **SQL é Postgres-only** (`DISTINCT ON`, operador de regex `~`). O recorder de produção é
    TimescaleDB/Postgres e isso é decisão aceita — não "portar para SQLite".
+9a. **Repo público, dados reais fora.** Nenhum PDF/XML/`contas.json` real, CPF, nome, endereço ou IP
+   em commit; fixtures de teste são sintéticas. `contas.json` nunca guarda dado pessoal.
 9b. **Não distribuir.** Nada de PR em `home-assistant/brands` nem em `hacs/default`. O repo é
    público só porque o HACS exige para baixar; o ícone cinza "icon not available" no HACS é
    **esperado** e não é bug a corrigir. Ver *Não-distribuição* em `.claude/context/decisions.md`.
@@ -47,15 +61,20 @@ A curva desenhada é **regressão polinomial por trecho** (OLS, grau por AICc), 
 
 ## Comandos
 
-Não há build, lint nem teste automatizado. A verificação é **checagem estática + paridade contra o
-oráculo + prova de runtime**.
+Não há build nem lint. A verificação é **checagem estática + testes unitários das partes puras
+(contas, regras, `planner_data`, simulação) + paridade contra o oráculo (Analytics) + prova de
+runtime**. O que depende do HA (view, entidades, WS) só se prova no `/ea-verify`.
 
 ```bash
 # checagem estática — a única porta antes do push
 uv run python -m py_compile custom_components/energy_analytics/*.py
 uv run python -m json.tool custom_components/energy_analytics/manifest.json >/dev/null
 uv run python -m json.tool hacs.json >/dev/null
-node --check custom_components/energy_analytics/www/panel.js
+for f in custom_components/energy_analytics/www/{panel,analytics,planner,planner_sim}.js; do node --check "$f"; done
+
+# testes unitários (partes puras: contas, regras, planner_data, simulação)
+uv run python -m unittest discover -s tests -v
+node --test        # NÃO `node --test tests/js/`: no Node 22 o argumento diretório falha (ou use tests/js/*.test.mjs)
 ```
 
 CI (`.github/workflows/validate.yml`): só `hacs/action` + `hassfest`. Nenhum roda Python daqui.
@@ -64,10 +83,10 @@ CI (`.github/workflows/validate.yml`): só `hacs/action` + `hassfest`. Nenhum ro
 |---|---|
 | `/ea-env` | confere o Python do `.venv` contra o do HA; recria se divergir |
 | `/ea-deploy` | push + `ha_manage_hacs(download)` + restart (com confirmação) |
-| `/ea-verify [quick\|full]` | prova de runtime: carregou, painel na sidebar, os 2 comandos WS respondem |
+| `/ea-verify [quick\|full]` | prova de runtime: carregou, abas Planner/Analytics, WS (`tree`/`series`/`planner_*`/`bills*`), 16 entidades, upload |
 | `/ea-logs [n]` | logs do HA filtrados pela integração (`ha_get_logs`) |
 | `/ea-parity [entidade] [de] [ate]` | compara o WS `series` com o Flask (porta 8766) |
-| `/ea-release` | bump do `version` no `manifest.json` + commit + tag + push |
+| `/ea-release` | bump do `version` no `manifest.json` **e** em `const.VERSION` + commit + tag + push |
 
 ## Fluxo de uma consulta
 
@@ -80,15 +99,30 @@ panel.js  hass.callWS("energy_analytics/series", {entities, from, to, source, mo
        └─ hass.async_add_executor_job(_assemble)  executor GERAL — fit.fit() por série e por média
 ```
 
-Detalhe (SQL por fonte, contexto de 3 h, bucketização): `.claude/context/architecture.md`.
+Planner (aba 1): `planner.js` chama `planner_rules` + `planner_data {from,to}`
+(`websocket.ws_planner_data` → `planner_data.fetch`: SQL no executor do recorder, contas e montagem
+no geral) e **simula no navegador** (`planner_sim.js`). "Aplicar às regras" → `planner_apply` →
+`rules.async_aplicar` (único caminho de escrita; o `number`/`switch` também passa por ele) →
+`Store` + dispatcher → as 16 entidades atualizam. Contas: upload `POST /api/energy_analytics/bills`
+→ `bills_api.processar_upload`; leitura por serviço `ler_contas` / WS `bills_scan` → `edp_reader.gravar`.
+
+Detalhe (SQL por fonte, contexto de 3 h, bucketização, módulos do Planner): `.claude/context/architecture.md`.
 
 ## Estrutura
 
 ```
-custom_components/energy_analytics/    a integração (13 arquivos + www/)
-  www/panel.js                         a UI inteira (custom element + Shadow DOM)
-  www/echarts.esm.min.js               ECharts 5.6.1 ESM vendorizado (~1 MB, sem CDN)
-hacs.json  README.md  .github/workflows/validate.yml
+custom_components/energy_analytics/    a integração (19 .py + services.yaml + translations/ + www/)
+  Analytics:  series.py fit.py* palette.py* tree.py labels.py energy_tree.py recorder_db.py
+  Planner:    rules.py number.py switch.py entity_base.py planner_data.py holidays.py
+              edp_reader.py bills_api.py
+  comum:      __init__.py config_flow.py const.py websocket.py        (* = não editar)
+  www/panel.js          invólucro: barra de abas, monta as duas telas (H1)
+  www/analytics.js      o painel original, movido sem mudança de lógica (invariantes 7b–11, H1)
+  www/planner.js        aba Planner (tabelas, regras, contas, upload)
+  www/planner_sim.js    porte do sim.js do protótipo (paridade numérica)
+  www/echarts.esm.min.js   ECharts 5.6.1 ESM vendorizado (~1 MB, sem CDN; só o Analytics usa)
+tests/                 test_*.py (unittest, sem HA) + js/sim.test.mjs (node --test) + fixtures sintéticas
+hacs.json  pyproject.toml  README.md  .github/workflows/validate.yml
 .claude/
   context/     conhecimento estável (arquitetura, invariantes, APIs do HA, árvore, host, decisões)
   agents/      3 agentes (front do painel, dados/backend, revisor de integração HA)
@@ -104,14 +138,19 @@ Roteamento completo: **`.claude/HARNESS.md`**. Comece por lá em tarefa não-tri
 | tarefa | leia |
 |---|---|
 | qualquer coisa não-trivial | `.claude/HARNESS.md` |
-| mudar cálculo, SQL ou UI | `.claude/context/invariants.md` **(obrigatório)** |
+| mudar cálculo, SQL ou UI (Analytics ou Planner) | `.claude/context/invariants.md` **(obrigatório)** |
 | entender o fluxo / achar módulo | `.claude/context/architecture.md` |
 | usar API do HA | `.claude/context/ha-apis.md` |
 | entidades, cores, hierarquia | `.claude/context/energy-tree.md` |
 | acesso, entrega, versões, HACS | `.claude/context/ha-host.md` |
 | "por que isso é assim?" | `.claude/context/decisions.md` |
 
-## Estado (conferido 2026-08-02 pelo `ha-mcp`)
+## Estado (conferido 2026-08-02 pelo `ha-mcp`; Planner ainda **não** implantado)
+
+O código do Planner (versão **0.4.0**, branch `planner-2026-12-17`) está escrito e testado nas partes
+puras, mas **nunca rodou no HA**: view, entidades, WS e telas só se provam depois do `/ea-deploy` +
+`/ea-verify`. Falta também criar a automação **"EDP / Lê Contas"** (folder_watcher em `/media/EDP`
+→ `energy_analytics.ler_contas`). O bloco abaixo descreve o que estava instalado em 2026-08-02.
 
 Instalada **pelo HACS** como repositório custom `mmastria/ha-energy-analytics`, HACS id
 `1319738301`, `installed_version: v0.1.1`. O HACS resolve por **tag** (release publicada); sem
@@ -129,11 +168,12 @@ corretos, triângulos ◀ ▶ deslocando as datas, console sem erro do painel, e
 - **`uv` é obrigatório** (regra 10). `.venv` travado em **3.14.6** = o Python do HA; `pyproject.toml`
   fixa `requires-python`, e `.python-version` + `uv.lock` são versionados. O `.venv` é descartável:
   `uv sync` refaz. Conferir/recriar: **`/ea-env`**.
-- A integração **não tem dependência própria**: roda dentro do HA, com as libs do HA (`sqlalchemy`,
-  `voluptuous`). `manifest.json` tem `requirements: []` e o `pyproject.toml`, `dependencies = []` —
-  o venv local existe para **rodar e validar**, não para empacotar.
-- **A máquina de trabalho é só este repo.** O servidor do HA é caixa-preta acessível por MCP; não
-  há caminho de arquivo do host que se possa ler, copiar ou comparar por md5.
+- **Primeira (e única) dependência: `pypdf`** (leitura das contas em PDF), versão exata
+  `pypdf==7.4.1` em `manifest.json` (`requirements`) **e** no grupo `dev` do `pyproject.toml`
+  (`dependencies = []` segue vazio). O resto roda com as libs do HA (`sqlalchemy`, `voluptuous`);
+  o venv local existe para **rodar e validar**, não para empacotar. Subir o `pypdf`: os dois lugares juntos.
+- **A máquina de trabalho é só este repo.** O servidor do HA é acessado por MCP (`ha-mcp`, `ha-ssh`);
+  não há caminho de arquivo do host para copiar ou comparar por md5 — o que vale é HACS × commit.
 - `fit.py` é puro `math`/`statistics` — dá para exercitá-lo direto, mas **sempre** por
   `uv run python`.
 - O oráculo de `/ea-parity` é uma implementação de referência que roda fora daqui

@@ -9,6 +9,7 @@ Sem argumento: mostre a versão atual (`manifest.json` → `version`), a última
 próximo número — **sem** commitar.
 
 Regras:
-- a versão mora **só** em `custom_components/energy_analytics/manifest.json`;
+- a versão mora em **dois** lugares que andam juntos: `manifest.json` (`version`) **e** `const.py`
+  (`VERSION`, usado no `?v=` do `module_url`); `tests/test_const.py` falha se divergirem;
 - tag `vX.Y.Z`, push com `--tags`;
 - a tag **fica disponível** no HACS, mas não se instala sozinha: baixar + reiniciar é `/ea-deploy`.

@@ -6,13 +6,16 @@ loja default do HACS. O repo é público **só porque o HACS exige** para baixar
 *Não-distribuição* em `decisions.md`. Consequência: ícone cinza "icon not available" no HACS, e é
 esperado.
 
-## Acesso — só MCP
+## Acesso — MCP (API do HA e SSH ao host)
 
-**Não há shell no servidor** — nem leitura ou escrita de arquivo do host. O `.mcp.json` traz **um**
-servidor:
+Desde 2026-12-17 **há acesso SSH ao host** pelo MCP **`ha-ssh`** (leitura e comandos, estes com
+aprovação do usuário) — útil para ver `/media/EDP`, o `contas.json` e os logs do host. **Continua
+sem existir caminho para copiar código para o servidor**: a entrega é só pelo HACS (abaixo). Não
+use o SSH para editar `custom_components/` no host.
 
 | o quê | como |
 |---|---|
+| host (pasta das contas, arquivos) | MCP `ha-ssh` (`/media/EDP`: `AAAA-MM.pdf|xml` + `contas.json`) |
 | API core do HA | MCP `ha-mcp` (`mcp-proxy` → `http://172.24.24.221:9584/…`) |
 | UI / painel | navegador: `http://homeassistant:8123/energy-analytics` |
 | logs | `ha_get_logs(source="error_log"\|"system", search="energy_analytics")` |
@@ -22,8 +25,17 @@ servidor:
 | ativar o código novo | `ha_restart(confirm=True)` — **confirme com o usuário antes** |
 | prefs do painel de Energia | `ha_manage_energy_prefs` |
 
-Consequência prática: não dá para conferir md5 arquivo a arquivo contra o host. A prova de que o
-código certo está lá é o `installed_version` do HACS × o commit deste repo.
+Consequência prática: mesmo com SSH, o código da integração só é provado pelo `installed_version`
+do HACS × o commit deste repo; não se compara md5 arquivo a arquivo.
+
+## Pasta das contas e automação (Planner)
+
+`/media/EDP` (constante `const.BILLS_DIR`) guarda as contas da EDP e o `contas.json` — conteúdo
+real e pessoal, **nunca** copiado para o repo. A integração `folder_watcher` observa essa pasta, e a
+automação **"EDP / Lê Contas"** (a criar com o `ha-mcp` **depois do deploy**) dispara em
+`event.folder_watcher_media_edp` com `event_type: closed`, espera 10 s sem novos eventos e chama
+`energy_analytics.ler_contas`; modo `restart`. Nada disso existe ainda: é parte do passo pós-deploy (conferir então se o
+`folder_watcher` aceita `/media/EDP` — não verificado).
 
 ## Entrega = HACS
 

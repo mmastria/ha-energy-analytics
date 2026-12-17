@@ -9,6 +9,8 @@
 | ECharts | **vendorizado** em `www/echarts.esm.min.js` (5.6.1, ~1 MB) | sem CDN: o painel funciona offline e não depende de terceiro no runtime da casa |
 | Contrato do WS | documentado no `README.md` e em `ha-apis.md` | não há rota de docs viva a manter em sincronia |
 | SQL | **Postgres-only** (`DISTINCT ON`, operador `~`) | o recorder é TimescaleDB/Postgres; portabilidade para SQLite não é objetivo |
+| Planner no painel | **nova aba (abordagem A)**: `panel.js` vira invólucro, o painel atual vai para `analytics.js` sem mudar de lógica | as alternativas B (painel/integração separados) e C (misturar na tela do Analytics) duplicariam registro de painel e sidebar, ou arriscariam as invariantes 7b–11 do Analytics |
+| Onde simula | **no navegador** (`planner_sim.js`, porte do `sim.js` do protótipo) | cada edição de regra recalcula na hora, sem ida ao servidor; o backend só entrega dados (`planner_data`) e guarda as regras |
 
 ## Não-distribuição — decidido em 2026-08-02
 
@@ -63,3 +65,52 @@ desloca (invariante 8b).
 Ruído conhecido e **alheio a este projeto**: o console do HA acusa
 `Failed to fetch dynamically imported module: /www/community/lovelace-card-mod/card-mod.js` e um
 `InvalidStateError` de transição do frontend. É o card-mod, outra integração do HACS.
+
+## Exceções de 2026-12-17 (Planner) — aprovadas pelo usuário
+
+Três regras que valiam sem exceção até aqui passam a ter uma, **só estas**:
+
+1. **A integração agora escreve fora do banco.** Antes: "nada de escrita, nunca". Agora: continua
+   **somente `SELECT` no recorder**, mas grava (a) as **16 entidades de regra** `number`/`switch` +
+   o `Store` `energy_analytics.planner`, e (b) arquivos em **`/media/EDP`**: contas enviadas
+   (`AAAA-MM.pdf|xml`, sempre sem sobrescrever) e o índice `contas.json` (`.tmp` + `os.replace`).
+   Nada disso consome ainda: as entidades são insumo de automações futuras.
+2. **Primeira dependência: `pypdf`** (contas em PDF). Antes: `requirements: []`. Agora
+   `pypdf==7.4.1`, a mesma versão exata em `manifest.json` e no grupo `dev` do `pyproject.toml`.
+   O PDF é o caminho de reserva: o XML NF3e é lido primeiro e vence.
+3. **Repo público com as contas reais fora dele.** O repo segue público (HACS exige); nenhum
+   PDF/XML/`contas.json` real, CPF, nome, endereço ou IP entra em commit, e as fixtures são
+   sintéticas. `contas.json` não guarda dado pessoal. Isso **não** muda a *Não-distribuição*.
+
+### Decisões de execução (rulings das revisões)
+
+- **Teto próprio do Planner:** `PLANNER_MAX_DAYS = 366`, independente do `max_days` das opções
+  (que é do Analytics). Período padrão: **365 dias terminando ontem**. O front espelha a constante.
+- **Upload — dois formatos do mesmo mês:** se já existe o outro formato (PDF × XML), o envio é
+  **aceito** e o XML prevalece sobre o PDF (a mensagem avisa). Mesmo formato com conteúdo
+  **diferente** é **recusado (409)**. A gravação é *no-clobber*: `os.link` do temporário para o
+  destino (sem sobrescrever; se o FS não suporta hard link, ex. SMB/exFAT, cai para `open(…, "xb")`).
+- **Colunas de `h` em `planner_data`:** `[rede importada, rede exportada, solar, carga da bateria,
+  descarga da bateria, soma dos circuitos de backup]` — a ordem do `sim.js` do protótipo, não a
+  dos rótulos do brief. `fc[i][2]` (origem) é **string**: `"attrs"` | `"estado"` | `"mediana"`.
+- **Paridade numérica com o protótipo (mantida de propósito):** o protótipo — e portanto os números
+  do plano oficial — deixa a energia **acima do SOC meta** (recarga até 100 %) ser descarregada
+  **antes** da hora de início da descarga; o piso por hora só vale a partir dela. Parece folga, é
+  o comportamento de referência; **não "consertar"** sem falar com o usuário.
+- **Hassfest:** o serviço `ler_contas` é registrado em `async_setup_entry` (não em `async_setup`);
+  o hassfest pode avisar. **Verificar no deploy**; não é erro de runtime.
+- **Feriados** moram em `holidays.py` (função pura), não em `const.py` como o spec dizia.
+- **Troca da Solcast:** até 2026-11-24 o `state` de `sensor.solcast_pv_forecast_forecast_tomorrow` no
+  `statistics` é P10; desde 2026-11-25, P50 (`const.SOLCAST_STATE_IS_P50_FROM`).
+
+### Pendências conhecidas (menores, adiadas)
+
+- Temporários `.upload-*` órfãos (processo morto no meio do envio) não são varridos.
+- `async_ler_contas` só captura `OSError`; `ValueError` etc. propagam.
+- A varredura recalcula o SHA-256 de **todos** os arquivos a cada leitura (barato com ~11 contas).
+- O *fallback* `open(…, "xb")` do upload deixa arquivo parcial se a cópia falhar no meio.
+- Acessibilidade do diálogo do Planner: sem Esc, sem armadilha de foco, abas sem `role=tab`.
+- Campo numérico vazio mantém o valor antigo enquanto "Aplicar às regras" continua habilitado.
+- Sem nova tentativa se o `import()` de uma aba falha.
+- `aviso_contas` aparece duplicado (backend e notas da tela).
+- `esc()` não é aplicado a `dmy`/`res.total` no HTML montado (M3): dados vêm do backend/simulação, não de usuário, mas vale fechar.

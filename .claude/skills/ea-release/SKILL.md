@@ -7,17 +7,24 @@ description: Cortar uma versão da integração — bump do version no manifest.
 
 ## Onde a versão mora
 
-**Só em `custom_components/energy_analytics/manifest.json` → `"version"`.** O HACS exige esse campo
-em integração e usa a **última tag** do repositório como versão a baixar. Não há `__version__` no
-código nem versão no `hacs.json` — não inventar um segundo lugar para a mesma verdade.
+**Em dois lugares, sempre juntos:**
+
+1. `custom_components/energy_analytics/manifest.json` → `"version"` — o HACS exige esse campo em
+   integração e usa a **última tag** do repositório como versão a baixar;
+2. `custom_components/energy_analytics/const.py` → `VERSION` — vira o `?v=` do `module_url`
+   (cache-busting do `panel.js` e dos irmãos).
+
+`tests/test_const.py::test_version_igual_ao_manifest` falha se os dois divergirem — rode a suíte
+antes de commitar. O `version` do `pyproject.toml` é do venv local e não precisa acompanhar. Não há
+versão no `hacs.json`.
 
 `hacs.json` guarda `"homeassistant": "2026.7.0"` = **versão mínima do HA**. Só mexer nele quando
 uma API nova exigir piso maior.
 
 ## Passos
 
-1. Bump em `manifest.json` (SemVer). Hoje: `0.1.0`.
-2. Checagem estática (a mesma da skill `ea-deploy`, passo 1).
+1. Bump em `manifest.json` **e** em `const.VERSION` (SemVer). Hoje: `0.4.0`.
+2. Checagem estática (a mesma da skill `ea-deploy`, passo 1) + `uv run python -m unittest discover -s tests`.
 3. Commit + tag + push:
    ```bash
    git add -A
