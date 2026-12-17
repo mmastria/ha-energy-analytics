@@ -1,9 +1,14 @@
 # Energy Analytics
 
-Painel do Home Assistant que sobrepõe **perfis diários de 24 h** das entidades do **painel de
-Energia**, lendo `states` e `statistics*` pela sessão do **recorder** (**somente `SELECT`**).
+Painel do Home Assistant com duas abas, ambas lendo `states` e `statistics*` pela sessão do
+**recorder** (**somente `SELECT`**):
 
-Serve para comparar o **formato** do dia — quando a casa consome, não quanto no mês. Para os
+- **Planner** (1ª aba) — simula as regras de carga/descarga da bateria sobre os dados horários
+  reais, com preço do kWh vindo das **contas da EDP**; as regras ficam em 16 entidades
+  `number`/`switch`. Ver [Planner](#planner).
+- **Analytics** — sobrepõe **perfis diários de 24 h** das entidades do **painel de Energia**.
+
+As seções de [Tela do Analytics](#tela-do-analytics) em diante descrevem o Analytics, que serve para comparar o **formato** do dia — quando a casa consome, não quanto no mês. Para os
 totais por dia/mês/ano use o painel de Energia oficial do HA.
 
 ## Escopo — projeto pessoal, não distribuído
@@ -41,14 +46,87 @@ referência de implementação, não como integração pronta.
 4. Configurações → Dispositivos e serviços → **Adicionar integração** → *Energy Analytics*
 
 O painel aparece na barra lateral como **Energy Analytics** (visível só para administradores).
-Em *Configurar* dá para mudar o **máximo de dias por consulta** (default 60).
+Em *Configurar* dá para mudar o **máximo de dias por consulta** do Analytics (default 60). O Planner
+tem teto próprio de **366 dias** e não usa essa opção.
+
+A integração declara a dependência **`pypdf`** (leitura das contas em PDF); o HA a instala sozinho
+ao carregar a integração. As contas ficam em **`/media/EDP`** (precisa existir e ser gravável pelo HA).
 
 Requisitos: HA **2026.7+**, painel de **Energia** já configurado (fontes `grid`, `solar` e
 `battery`) e recorder em **PostgreSQL** — o SQL usa `DISTINCT ON` e o operador de regex `~`.
 Nenhum deles é degradável: veja [Escopo](#escopo--projeto-pessoal-não-distribuído) antes de
 tentar instalar noutra instância.
 
-## Tela
+## Planner
+
+Primeira aba e padrão. Tema escuro do painel; textos em português. Seções, de cima para baixo:
+
+1. **Selo** "Planejamento oficial · versão de <data da última aplicação>".
+2. **Regras** — tabela editável (16 regras, valores de estudo como padrão; faixas e passos vêm do
+   backend). Cada edição recalcula tudo no navegador. **Aplicar às regras** abre uma confirmação com
+   cada valor que muda (de → para) e grava; **Descartar edições** volta ao aplicado. Valor fora da
+   faixa ou **SOC mínimo ≥ SOC meta** mostra aviso, para a simulação e bloqueia o Aplicar (o backend
+   também recusa).
+3. **Período** — padrão: os últimos 365 dias completos, até ontem; De/Até com piso em 01/01/2024 e
+   teto de 366 dias.
+4. **Todos os dias** — tabela principal por faixa horária (kWh com média diária, R$ convencional e
+   Branca, SOC, autonomia).
+5. **Estimado base anual** — sem e com custo variável, e a diferença.
+6. **Contas da EDP** — referência, período, kWh, total, origem (XML/PDF) e validação. **Enviar
+   conta** (PDF e/ou XML), **Ler contas novas**; conta com validação falha aparece "a conferir",
+   fica fora do R$ e tem **Confirmar**.
+7. **Notas** — ajustadas ao período e às contas usadas (dias com preço emprestado, dias com lacuna).
+
+Sem `contas.json` (ausente ou ilegível) o Planner mostra só kWh e um aviso, sem R$.
+
+### Entidades de regra
+
+Device **Energy Analytics Planner**, `entity_category: config`, valores guardados no `Store` da
+integração (sobrevivem a restart). Escrever numa entidade e "Aplicar às regras" são o **mesmo
+caminho** (`rules.async_aplicar`): valida, grava, atualiza as 16 entidades. **Nada consome essas
+entidades ainda** — são o insumo das automações.
+
+| entidade | padrão | faixa |
+|---|---|---|
+| `number.planner_soc_meta` | 95 % | 50–100 |
+| `number.planner_soc_minimo` | 5 % | 0–50 (precisa ficar abaixo da meta) |
+| `number.planner_capacidade` | 10 kWh | 1–30 |
+| `number.planner_eficiencia_bateria` | 95,7 % | 80–100 |
+| `number.planner_eficiencia_inversor` | 90,2 % | 80–100 |
+| `number.planner_potencia_maxima` | 5 kW | 1–10 |
+| `number.planner_inicio_descarga` | 18 h | 17–23 |
+| `number.planner_p10_noite` / `planner_folga_noite` | 75 % / 20 % | 0–100 |
+| `number.planner_p10_dia` / `planner_folga_dia` | 50 % / 0 % | 0–100 |
+| `switch.planner_correcao_geracao_real` | ligado | — |
+| `number.planner_fator_fora_ponta` | 0,830 | 0,3–2 |
+| `number.planner_fator_intermediario` | 1,155 | 0,3–3 |
+| `number.planner_fator_ponta` | 1,713 | 0,3–4 |
+| `number.planner_fator_credito` | 0,702 | 0–2 |
+
+### Contas da EDP (`/media/EDP`)
+
+Arquivos `AAAA-MM.xml` (NF3e, preferido) e/ou `AAAA-MM.pdf`, mais o índice **`contas.json`**, que a
+integração gera. O índice **nunca** contém nome, CPF, endereço, telefone, e-mail, código de barras
+nem dados de débito automático; as contas já lidas são reaproveitadas pelo SHA-256 dos arquivos.
+Validação: soma dos itens = total, kWh × tarifa = valor, continuidade dos períodos.
+
+- **Enviar conta** (botão) = `POST /api/energy_analytics/bills`. Só **administrador**, multipart com o
+  campo `file`, só `.pdf`/`.xml`, até **10 MB**. O mês vem do **conteúdo**, não do nome enviado; o
+  arquivo é gravado como `AAAA-MM.pdf|xml` **sem sobrescrever**. Resposta
+  `{acao: "gravar"|"ignorar"|"recusar", referencia, mensagem}`:
+  - `gravar` (200) — mês novo, ou o outro formato do mês (se já houver PDF e chegar o XML, o XML passa
+    a prevalecer, e a mensagem avisa);
+  - `ignorar` (200) — mesmo mês e formato, mesmo conteúdo;
+  - `recusar` — mesmo mês e formato com **conteúdo diferente** (409, nada é sobrescrito; apague o
+    arquivo antigo na pasta para substituir), arquivo ilegível/sem referência (409), não admin (403),
+    extensão ou corpo inválido (400), maior que 10 MB (413), falha de gravação (500).
+  O upload **não** regrava o `contas.json`: a tela chama `bills_scan` em seguida, ou a automação do
+  watcher chama o serviço.
+- **Serviço `energy_analytics.ler_contas`** (sem campos) — varre a pasta, regrava o `contas.json` e cria
+  uma notificação persistente com o resultado. Pensado para a automação **"EDP / Lê Contas"**
+  (`folder_watcher` em `/media/EDP`, evento `closed`, espera 10 s, modo `restart`), criada à parte.
+
+## Tela do Analytics
 
 - **Coluna esquerda** — as entidades do painel de Energia (fontes + devices), com **indentação
   pela árvore de consumo** (`included_in_stat`) e checkbox, todos **desmarcados**. Qualquer
@@ -227,6 +305,36 @@ o tooltip ganha na última linha `Δ (pai, Σ filhos)`.
 
 ## API (WebSocket)
 
+Comandos do **Planner** (todos exigem sessão autenticada; os marcados *admin* recusam não-admin):
+
+| comando | entrada | saída |
+|---|---|---|
+| `energy_analytics/planner_rules` | — | `{valores{}, aplicado_em, tabela[{key,kind,default,min,max,step,unit}]}` |
+| `energy_analytics/planner_apply` *(admin)* | `valores{}` (parcial ou completo) | `{aplicado_em, valores{}}`; inválido → erro `invalid_rules` com `error.erros[]` (lista) e `error.message` (junta com `; `) |
+| `energy_analytics/planner_data` | `from`, `to` (AAAA-MM-DD; invertidos são trocados) | ver abaixo; erros `invalid_date`, `invalid_request` (acima de 366 dias), `energy_not_configured` |
+| `energy_analytics/bills` | — | `{contas[], falhas[], erro}` — `contas.json` sem `instalacao`/`nota_fiscal`; `erro` = `null`\|`"ausente"`\|`"ilegivel"` (não é erro do WS) |
+| `energy_analytics/bills_scan` *(admin)* | — | `{lidas_agora[], falhas[], total}`; pasta inacessível → erro `bills_unavailable` |
+| `energy_analytics/bill_confirm` *(admin)* | `referencia` (`AAAA-MM`) | `{referencia, confirmada: true}`; mês fora do índice → erro `not_found` |
+
+`planner_data` devolve
+`{d0, n, h, fc, util, cost, fixed, bills_used, borrowed_days, gaps, aviso_contas}`:
+
+- `h` — `24·n` linhas (hora a hora desde 00:00 de `d0`), cada uma
+  `[rede importada, rede exportada, solar, carga da bateria, descarga da bateria, circuitos de backup]`
+  em kWh (delta de `statistics`; delta negativo vira 0);
+- `fc` — por dia `[P10, P50, origem]`, `origem` ∈ `"attrs"` (P10/P50 reais dos atributos) \|
+  `"estado"` (só o `state` gravado; o outro valor é estimado pela razão P50/P10) \| `"mediana"` (dia sem
+  previsão: mediana do mês). Até 2026-11-24 o `state` do Solcast no `statistics` era o P10; desde
+  2026-11-25 é o P50;
+- `util` — por dia, 1 = dia útil (seg–sex menos feriados nacionais, do estado e da cidade de São Paulo);
+- `cost` — por dia `[fg, fx, c, i, bc, bi]` (calibração e preços da conta) ou `null` sem contas;
+  `fixed` — custo fixo por dia ou `null`; `bills_used` — referências usadas;
+  `borrowed_days` — dias que usaram preço emprestado de outra conta;
+- `gaps` — dias com hora sem linha no `statistics` ou com previsão pela mediana (horas faltantes valem 0);
+- `aviso_contas` — texto quando falta ou é parcial o R$, senão `null`.
+
+Comandos do **Analytics**:
+
 - `energy_analytics/tree` → `{nodes[{entity,label,color,depth,group,children}], sources[],
   max_days, min_date, today}`. Nó com filhos gera duas linhas extras, que trazem também
   `{parent, synthetic: "sum"|"untracked"}` e cujo `entity` **não é um `entity_id`**:
@@ -241,9 +349,16 @@ o tooltip ganha na última linha `Δ (pai, Σ filhos)`.
 
 ```
 custom_components/energy_analytics/
-  __init__.py       painel + estáticos + registro dos comandos WS
+  __init__.py       painel + estáticos + comandos WS + view de upload + serviço + plataformas
   config_flow.py    instância única; opção max_days
-  const.py          domínio, URLs do painel, nomes das tabelas, MIN_DATE
+  const.py          domínio, URLs do painel, VERSION, nomes das tabelas, MIN_DATE, constantes do Planner
+  rules.py          as 16 regras: tabela, validação, Store, aplicação (caminho único de escrita)
+  number.py switch.py entity_base.py   entidades de regra (espelham o Store)
+  planner_data.py   horas, previsão Solcast, custo por dia (planner_data)
+  holidays.py       dia útil (feriados nacionais + estado/cidade de São Paulo)
+  edp_reader.py     leitor das contas (XML NF3e, PDF por pypdf) e contas.json
+  bills_api.py      upload (view), serviço ler_contas, confirmação
+  services.yaml     o serviço ler_contas
   energy_tree.py    árvore lida AO VIVO do manager do painel de Energia
   recorder_db.py    SELECT pela sessão do recorder (executor do recorder)
   series.py         SQL (bucket + lag ancorado), bucketização 24 h e média entre dias
@@ -251,16 +366,24 @@ custom_components/energy_analytics/
   tree.py           árvore plana com depth + cor
   palette.py        cores do HA
   labels.py         getStatisticLabel do HA
-  websocket.py      comandos energy_analytics/tree e /series
-  www/panel.js      UI (custom element + Shadow DOM)
+  websocket.py      comandos tree, series, planner_* e bills*
+  www/panel.js      invólucro: barra de abas e montagem das telas
+  www/analytics.js  UI do Analytics (custom element + Shadow DOM)
+  www/planner.js    UI do Planner
+  www/planner_sim.js   simulação das regras (roda no navegador)
   www/echarts.esm.min.js   ECharts 5.6.1 vendorizado (sem CDN, funciona offline)
 ```
 
 ## Notas
 
-- **Somente leitura**: a integração só emite `SELECT` — nenhum `INSERT`/`UPDATE`/`DELETE` em
-  lugar nenhum. (O `read_only=True` do `session_scope` apenas dispensa o commit; o próprio HA
+- **Somente leitura sobre o banco**: a integração só emite `SELECT` — nenhum `INSERT`/`UPDATE`/`DELETE` em
+  lugar nenhum. Ela escreve apenas fora dele: o `Store` das regras, as entidades do Planner e os
+  arquivos de `/media/EDP`. (O `read_only=True` do `session_scope` apenas dispensa o commit; o próprio HA
   documenta que ele não impede escrita, então a garantia aqui é o código, não a flag.)
 - O SQL roda no executor do **recorder**; a regressão (centenas a milhares de ajustes por
   consulta) roda no executor **geral** — junto, o fit seguraria a gravação de estados do HA.
-- Intervalos grandes × muitas entidades custam tempo de recorder. `max_days` é o freio.
+- Intervalos grandes × muitas entidades custam tempo de recorder. `max_days` é o freio (no
+  Analytics; o Planner tem o teto próprio de 366 dias).
+- Este repo é público: nenhuma conta real (PDF, XML, `contas.json`) nem dado pessoal entra nele.
+  As fixtures de teste são sintéticas.
+- Testes: `uv run python -m unittest discover -s tests -v` e `node --test` (partes puras, sem HA).

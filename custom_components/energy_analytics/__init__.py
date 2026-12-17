@@ -1,7 +1,9 @@
 """Energy Analytics — perfis diarios de 24 h sobrepostos das entidades do Energy Dashboard.
 
-Registra: os arquivos estaticos do painel, o painel na sidebar e os comandos WebSocket.
-Nao cria entidades — e' uma integracao de servico, so' leitura sobre o recorder.
+Registra: os arquivos estaticos do painel, o painel na sidebar, os comandos WebSocket, a view de
+upload das contas e o servico `ler_contas`.
+Entidades number/switch (regras do Planner) vivem em number.py/switch.py; o resto e' so' leitura
+sobre o recorder.
 """
 from __future__ import annotations
 
@@ -12,7 +14,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from . import websocket
+from . import bills_api, rules, websocket
 from .const import (
     CONF_MAX_DAYS,
     DEFAULT_MAX_DAYS,
@@ -22,9 +24,11 @@ from .const import (
     PANEL_TITLE,
     PANEL_URL,
     STATIC_URL,
+    VERSION,
 )
 
 _STATIC_DONE = "static_registered"
+PLATFORMS = ["number", "switch"]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -40,17 +44,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data[_STATIC_DONE] = True
 
     websocket.async_register(hass)
+    bills_api.async_register_view(hass)     # uma vez por processo (flag em hass.data)
+    bills_api.async_register_service(hass)
 
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL,
         webcomponent_name=PANEL_ELEMENT,
-        module_url=f"{STATIC_URL}/panel.js",
+        module_url=f"{STATIC_URL}/panel.js?v={VERSION}",
         sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
         require_admin=True,
         embed_iframe=False,
     )
+
+    # Carrega o store das regras antes das plataformas: todas leem o mesmo objeto, ja' carregado.
+    await rules.async_get_rules(hass)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
@@ -62,8 +72,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     Sem isto, o proximo `async_setup_entry` estoura `ValueError: Overwriting panel`. Os
     arquivos estaticos e os comandos WebSocket ficam: registra-los de novo e' idempotente.
     """
-    frontend.async_remove_panel(hass, PANEL_URL)
-    return True
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok:  # descarga recusada: a entry segue carregada e o painel tem que continuar la'
+        frontend.async_remove_panel(hass, PANEL_URL)
+    return ok
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:

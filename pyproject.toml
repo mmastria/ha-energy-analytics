@@ -1,6 +1,6 @@
 [project]
 name = "ha-energy-analytics"
-version = "0.4.0"
+version = "0.5.0"
 description = "Painel do Home Assistant com perfis diários de 24 h das entidades do painel de Energia"
 readme = "README.md"
 # TRAVADO na mesma versão que o HA de produção roda (system health -> homeassistant.python_version).
@@ -8,10 +8,16 @@ readme = "README.md"
 # um alvo que não existe. Ver `/ea-env` e a regra 10 do CLAUDE.md.
 requires-python = "==3.14.*"
 
-# Vazio de propósito, igual ao `requirements: []` do manifest.json: a integração roda dentro do HA,
-# com as libs do HA (sqlalchemy, voluptuous). Nada aqui é empacotado nem enviado.
+# Vazio de propósito: a integração roda dentro do HA, com as libs do HA (sqlalchemy, voluptuous).
+# O `requirements` do manifest.json declara só o pypdf (que o HA instala); aqui ele fica apenas no
+# grupo `dev`, para rodar os testes. Nada aqui é empacotado nem enviado.
 dependencies = []
 
 [tool.uv]
 # Projeto "virtual": o .venv existe para RODAR e VALIDAR código local, não para construir pacote.
 package = false
+
+[dependency-groups]
+dev = [
+    "pypdf==7.4.1",
+]

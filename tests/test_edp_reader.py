@@ -1,0 +1,203 @@
+"""Testes do leitor das contas da EDP. Fixtures 100% sintéticas (nenhum dado real)."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "custom_components", "energy_analytics"))
+import edp_reader as r  # noqa: E402
+
+FIX = os.path.join(os.path.dirname(__file__), "fixtures", "nf3e_sintetica.xml")
+
+TEXTO_PDF = """\
+NOTA FISCAL N° 000.111.222 - SÉRIE 001            DATA DE EMISSÃO: 27/01/2026
+Modalidade Tarifária: Convencional
+RUA FICTICIA S/N BAIRRO TESTE                     24/12/2025             26/01/2026               33                     25/02/2026
+        JAN/2026                10/02/2026                   644,73
+0605  TUSD - Energia Ativa Fornecida                                    kWh        829,0000      0,58665862          486,34           20,22          486,34  18,000           87,54      0,45667000          PIS                690,49    0,90           6,21
+0699  TUSD - En. At. Inj. mUC mPT GDII 01/2026                          kWh       281,0000-      0,36209964         101,75-           5,16-            0,00  0,0000            0,00      0,34373551          PIS Energi        200.62-  0,900-          1.81-
+0601  TE - Energia Ativa Fornecida                                      kWh        829,0000      0,42395657          351,46           14,61          351,46  18,000           63,26      0,33003000          COFINS             690.49   4,170          28.80
+0699  TE - En. At. Inj. mUC mPT GDII 01/2026                            kWh       281,0000-      0,42398577         119,14-           4,95-         119,14-  18,000           21,45-      0,33003000          COFINS Ene        200.62-  4,170-          8.36-
+0698  Adicional Bandeira Amarela                                        kWh        175,8485      0,02422540            4,26            0,18            4,26  18,000            0,77      0,01885000
+0699  Adicional Bandeira Amarela Energia Inj.                           kWh        59,6061-      0,02415860           1,44-           0,06-           1,44-  18,000           0,26-      0,01885000
+0807  Contribuição de Ilum. Pública - Lei Municipal                                                                         25,00                                                              0,00000000
+Saldo Atualizado no mês 12,50
+"""
+
+
+def _fix() -> str:
+    with open(FIX, encoding="utf-8") as f:
+        return f.read()
+
+
+class LerXml(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _grava(self, nome, txt):
+        p = os.path.join(self.tmp, nome)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(txt)
+        return p
+
+    def test_xml_totais(self):
+        c = r.ler_xml(FIX)
+        self.assertEqual(c["referencia"], "2026-11")
+        self.assertEqual(c["consumo_kwh"], 476)
+        self.assertEqual(c["injetado_kwh"], 334)
+        self.assertEqual(c["total"], 242.06)
+        self.assertTrue(c["validacao"]["ok"], c["validacao"])
+        self.assertEqual(c["periodo"]["dias"], 29)
+
+    def test_xml_sem_dados_pessoais(self):
+        c = r.ler_xml(FIX)
+        s = json.dumps(c)
+        self.assertNotIn("FULANO", s)
+        self.assertNotIn("00000000000", s)
+
+    def test_xml_bandeira_injetada(self):
+        extra = ('<det nItem="6"><prod><cProd>ZC0381</cProd><xProd>ADICIONAL DE BANDEIRA AMARELA</xProd>'
+                 '<uMed>2</uMed><qFaturada>10.0000</qFaturada><vItem>0.02</vItem><vProd>0.20</vProd></prod>'
+                 '<imposto></imposto></det>\n<total>')
+        p = self._grava("b.xml", _fix().replace("<total>", extra, 1))
+        c = r.ler_xml(p)
+        it = [i for i in c["itens"] if i["codigo"] == "ZC0381"][0]
+        self.assertEqual(it["tipo"], "bandeira_injetada")
+        self.assertLess(it["valor"], 0)
+
+    def test_xml_vazio(self):
+        p = self._grava("v.xml", '<nf3eProc xmlns="http://www.portalfiscal.inf.br/nf3e"/>')
+        self.assertLess(os.path.getsize(p), 500)
+        self.assertIsNone(r.ler_xml(p))
+
+    def test_soma_diferente(self):
+        p = self._grava("s.xml", _fix().replace("<vNF>242.06</vNF>", "<vNF>243.06</vNF>"))
+        c = r.ler_xml(p)
+        self.assertIs(c["validacao"]["ok"], False)
+        self.assertTrue(any("soma dos itens" in o for o in c["validacao"]["observacoes"]))
+
+
+class LerTexto(unittest.TestCase):
+    def test_texto_pdf(self):
+        c = r.ler_texto_pdf(TEXTO_PDF)
+        self.assertIsNotNone(c)
+        self.assertEqual(c["referencia"], "2026-01")
+        self.assertEqual(c["total"], 644.73)
+        self.assertEqual(c["consumo_kwh"], 829)
+        self.assertEqual(c["injetado_kwh"], 281)
+        self.assertTrue(c["validacao"]["ok"], c["validacao"])
+
+    def test_texto_sem_conta(self):
+        self.assertIsNone(r.ler_texto_pdf("nada a ver"))
+
+
+class Montar(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _xml(self, ref, ini, fim, extra=""):
+        t = (_fix().replace("202611", ref.replace("-", ""))
+             .replace("2026-11-26", "@FIM@").replace("2026-10-28", ini).replace("@FIM@", fim) + extra)
+        with open(os.path.join(self.tmp, ref + ".xml"), "w", encoding="utf-8") as f:
+            f.write(t)
+
+    def test_montar_reaproveita(self):
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        d1 = r.montar(self.tmp, None)
+        self.assertEqual(d1["lidas_agora"], ["2026-11"])
+        d1["contas"][0]["confirmada"] = True
+        d2 = r.montar(self.tmp, d1)
+        self.assertEqual(d2["lidas_agora"], [])
+        self.assertTrue(d2["contas"][0]["confirmada"])
+
+    def test_confirmada_default_false(self):
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        self.assertIs(r.montar(self.tmp, None)["contas"][0]["confirmada"], False)
+
+    def test_confirmada_nao_herdada_se_arquivo_muda(self):
+        # arquivo trocado na mao: a conferencia do usuario era sobre OUTRO conteudo
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        d1 = r.montar(self.tmp, None)
+        d1["contas"][0]["confirmada"] = True
+        self._xml("2026-11", "2026-10-28", "2026-11-26", extra="<!-- x -->")
+        d2 = r.montar(self.tmp, d1)
+        self.assertEqual(d2["lidas_agora"], ["2026-11"])
+        self.assertIs(d2["contas"][0]["confirmada"], False)
+
+    def test_arquivo_ilegivel_nao_aborta_a_varredura(self):
+        self._xml("2026-10", "2026-09-28", "2026-10-28")
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        ruim = os.path.join(self.tmp, "2026-11.xml")
+        orig = r._sha
+
+        def sha(path):
+            if path == ruim:
+                raise PermissionError(13, "negado", path)
+            return orig(path)
+
+        with mock.patch.object(r, "_sha", sha):
+            d = r.montar(self.tmp, None)
+        self.assertEqual([c["referencia"] for c in d["contas"]], ["2026-10"])
+        self.assertEqual(d["falhas"], [{"arquivo": "2026-11", "motivo": "PermissionError"}])
+
+    def test_continuidade(self):
+        self._xml("2026-10", "2026-09-28", "2026-10-28")
+        self._xml("2026-11", "2026-11-02", "2026-11-26")  # buraco de 5 dias
+        d = r.montar(self.tmp, None)
+        a, b = d["contas"]
+        self.assertTrue(a["validacao"]["ok"])
+        self.assertIs(b["validacao"]["ok"], False)
+
+    def test_continuidade_some_ao_preencher_lacuna(self):
+        self._xml("2026-10", "2026-09-28", "2026-10-28")
+        self._xml("2026-12", "2026-11-26", "2026-12-26")  # falta novembro
+        d1 = r.montar(self.tmp, None)
+        self.assertIs(d1["contas"][1]["validacao"]["ok"], False)
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        d2 = r.montar(self.tmp, d1)
+        self.assertEqual(d2["lidas_agora"], ["2026-11"])
+        self.assertEqual([c["referencia"] for c in d2["contas"]], ["2026-10", "2026-11", "2026-12"])
+        self.assertTrue(all(c["validacao"]["ok"] for c in d2["contas"]), d2["contas"][2]["validacao"])
+
+    def test_arquivos_ruins_nao_abortam(self):
+        self._xml("2026-10", "2026-09-28", "2026-10-28")
+        sem_vnf = _fix().replace("<vNF>242.06</vNF>", "").replace("202611", "202609")
+        with open(os.path.join(self.tmp, "2026-09.xml"), "w", encoding="utf-8") as f:
+            f.write(sem_vnf)
+        with open(os.path.join(self.tmp, "2026-08.pdf"), "wb") as f:
+            f.write(b"lixo" * 200)
+        d = r.gravar(self.tmp)
+        self.assertEqual([c["referencia"] for c in d["contas"]], ["2026-10"])
+        self.assertEqual(sorted(x["arquivo"] for x in d["falhas"]), ["2026-08", "2026-09"])
+        self.assertTrue(all(set(x) == {"arquivo", "motivo"} for x in d["falhas"]))
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "contas.json")))
+
+    def test_referencia_do_arquivo(self):
+        self.assertEqual(r.referencia_do_arquivo("/x/2026-03.pdf"), "2026-03")
+        self.assertEqual(r.referencia_do_arquivo("2026-12.xml"), "2026-12")
+        self.assertIsNone(r.referencia_do_arquivo("/x/contas.json"))
+        self.assertIsNone(r.referencia_do_arquivo("/x/2026-13.pdf"))
+
+    def test_gravar(self):
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        d = r.gravar(self.tmp)
+        self.assertEqual(d["lidas_agora"], ["2026-11"])
+        with open(os.path.join(self.tmp, "contas.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["contas"][0]["referencia"], "2026-11")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "contas.json.tmp")))
+        self.assertEqual(r.gravar(self.tmp)["lidas_agora"], [])
+
+    def test_gravar_json_corrompido(self):
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        with open(os.path.join(self.tmp, "contas.json"), "w") as f:
+            f.write("{quebrado")
+        self.assertEqual(r.gravar(self.tmp)["lidas_agora"], ["2026-11"])
+
+
+if __name__ == "__main__":
+    unittest.main()

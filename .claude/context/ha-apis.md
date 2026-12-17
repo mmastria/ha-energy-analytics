@@ -87,7 +87,76 @@ websocket_api.async_register_command(hass, ws_series)
 Escolhido em vez de `HomeAssistantView` porque o painel **já tem sessão autenticada**: sem Bearer
 token, sem CORS, sem token expirando no meio da sessão. No front: `hass.callWS({type: ..., ...})`.
 
-## Contrato dos dois comandos
+## `Store` (regras do Planner)
+
+```python
+from homeassistant.helpers.storage import Store
+store = Store(hass, STORE_VERSION, "energy_analytics.planner")   # .storage/energy_analytics.planner
+data = await store.async_load(); await store.async_save({...})
+```
+
+Conteúdo: `{"valores": {...16 chaves...}, "aplicado_em": ISO|null}`. **Uma única instância**
+(`rules.async_get_rules`), registrada em `hass.data[DOMAIN]["planner_rules"]` **antes de qualquer
+`await`** e carregada uma vez (`asyncio.Lock`): `number` e `switch` montam em paralelo e, sem isso,
+cada um criaria o seu. `async_setup_entry` chama `async_get_rules` **antes** de
+`async_forward_entry_setups`. O store sobrevive ao reload da entry (está em memória e é gravado a
+cada aplicação). Valor salvo inválido cai nos padrões.
+
+## Plataformas `number` e `switch`
+
+```python
+PLATFORMS = ["number", "switch"]
+await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)      # setup
+await hass.config_entries.async_unload_platforms(entry, PLATFORMS)          # unload (retornar o resultado)
+```
+
+Entidades com `_attr_has_entity_name` **não** usado: o `entity_id` sai do `name`
+(`"Planner SOC meta"` → `number.planner_soc_meta`), então o slug do nome tem de ser exatamente
+`planner_<key>` (teste em `test_rules`). `unique_id = planner_<key>`, `should_poll=False`,
+`EntityCategory.CONFIG`, `DeviceInfo(identifiers={(DOMAIN, "planner")})`. `NumberMode.BOX`, passo e
+unidade vêm de `RuleSpec`. Nomes pt-BR fixos em `rules.ROTULOS` (sem traduções de entidade).
+`async_set_native_value`/`async_turn_on|off` chamam `rules.async_aplicar`; `RulesError` é `ValueError`,
+que o HA mostra ao usuário como erro do serviço.
+
+## Dispatcher
+
+```python
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+async_dispatcher_send(hass, SIGNAL_UPDATED)                    # rules.async_aplicar, depois do save
+self.async_on_remove(async_dispatcher_connect(hass, SIGNAL_UPDATED, self.async_write_ha_state))
+```
+
+`SIGNAL_UPDATED = "energy_analytics_planner_updated"`. Qualquer escrita (WS, number, switch) acorda as
+16 entidades.
+
+## `HomeAssistantView` (upload das contas)
+
+```python
+class BillsUploadView(HomeAssistantView):
+    url = "/api/energy_analytics/bills"; name = "api:energy_analytics:bills"; requires_auth = True
+    def __init__(self, hass): self._hass = hass          # hass vem no CONSTRUTOR
+    async def post(self, request): ...                   # request.get("hass_user").is_admin; request.multipart()
+hass.http.register_view(BillsUploadView(hass))           # uma vez por processo (flag)
+```
+
+⚠️ **Não usar `request.app["hass"]`**: nesta versão a chave é uma `AppKey`, e o acesso por string
+falha. A view recebe `hass` no construtor e guarda em `self._hass`. A classe é definida sob demanda
+(`_view_cls`, `lru_cache`) para o módulo importar sem o HA nos testes. Admin: checar
+`request["hass_user"].is_admin` (a view não tem `require_admin`). O corpo é lido em *streaming*
+(`campo.read_chunk`) com limite de 10 MB no fluxo; `content_length` só serve de pré-checagem (com folga
+de 64 KB de overhead multipart). Arquivo vai para temporário na própria pasta das contas (mesmo FS, para
+o `os.link`) e todo I/O de arquivo passa pelo executor geral.
+
+No front o POST é `fetch` com `Authorization: Bearer <access_token>` (a view é HTTP, não WS).
+
+## Serviço
+
+`services.yaml` com `ler_contas: {}` + `services` nos `translations`. Registrado em
+`async_setup_entry` por `hass.services.async_register(DOMAIN, "ler_contas", handler)` (uma vez por
+processo). **Hassfest pode avisar** que o serviço deveria estar em `async_setup` — verificar no deploy.
+Resultado vai por `persistent_notification.async_create(..., notification_id="energy_analytics_contas")`.
+
+## Contrato dos dois comandos do Analytics
 
 - `energy_analytics/tree` →
   `{nodes: [{entity,label,color,depth,group,children}], sources[], max_days, min_date, today}`.
@@ -103,3 +172,21 @@ token, sem CORS, sem token expirando no meio da sessão. No front: `hass.callWS(
    missing[], dropped_total}
   ```
   cada `segment` = `{x0, x1, direction: up|down|flat, n, degree, coef[], r2, equation, t}`.
+
+## Contrato dos comandos do Planner
+
+Resumo; o detalhe de cada campo está no `README.md` (seção *API (WebSocket)*).
+
+- `planner_rules` → `{valores, aplicado_em, tabela[{key,kind,default,min,max,step,unit}]}`.
+- `planner_apply {valores}` *(admin)* → `{aplicado_em, valores}`.
+- `planner_data {from,to}` → `{d0,n,h,fc,util,cost,fixed,bills_used,borrowed_days,gaps,aviso_contas}`.
+- `bills` → `{contas, falhas, erro}`; `bills_scan` *(admin)* → `{lidas_agora, falhas, total}`;
+  `bill_confirm {referencia}` *(admin)* → `{referencia, confirmada}`.
+- Erros (`code`): `invalid_date`, `invalid_request`, `energy_not_configured`, `bills_unavailable`,
+  `not_found`, `invalid_rules`.
+
+**Forma do erro `invalid_rules`:** `connection.send_error` não aceita campos extras, então
+`ws_planner_apply` monta a resposta à mão com `connection.send_message({"id", "type": "result",
+"success": False, "error": {"code": "invalid_rules", "message": "<erros juntos por '; '>",
+"erros": [..]}})`. No front, `callWS` rejeita com esse objeto: a lista está em `err.error.erros`
+(e `err.message`/`err.error.message` traz a versão em uma linha).

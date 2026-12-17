@@ -6,14 +6,22 @@ loja default do HACS. O repo é público **só porque o HACS exige** para baixar
 *Não-distribuição* em `decisions.md`. Consequência: ícone cinza "icon not available" no HACS, e é
 esperado.
 
-## Acesso — só MCP
+## Acesso — MCP (API do HA e SSH ao host)
 
+<<<<<<< HEAD
 **Não há shell no servidor** — nem leitura ou escrita de arquivo do host. A config do app desktop do
 Claude traz **um** servidor para este projeto:
+=======
+Desde 2026-12-17 **há acesso SSH ao host** pelo MCP **`ha-ssh`** (leitura e comandos, estes com
+aprovação do usuário) — útil para ver `/media/EDP`, o `contas.json` e os logs do host. **Continua
+sem existir caminho para copiar código para o servidor**: a entrega é só pelo HACS (abaixo). Não
+use o SSH para editar `custom_components/` no host.
+>>>>>>> planner-0.5.0
 
 | o quê | como |
 |---|---|
-| API core do HA | MCP `ha-mcp` (`mcp-proxy` → `http://172.24.24.221:9584/…`) |
+| host (pasta das contas, arquivos) | MCP `ha-ssh` (`/media/EDP`: `AAAA-MM.pdf|xml` + `contas.json`) |
+| API core do HA | MCP `ha-mcp` (`mcp-proxy` → `http://<ip-do-ha>:9584/…`) |
 | UI / painel | navegador: `http://homeassistant:8123/energy-analytics` |
 | logs | `ha_get_logs(source="error_log"\|"system", search="energy_analytics")` |
 | estado da entry | `ha_get_integration(query="Energy Analytics")` |
@@ -22,8 +30,17 @@ Claude traz **um** servidor para este projeto:
 | ativar o código novo | `ha_restart(confirm=True)` — **confirme com o usuário antes** |
 | prefs do painel de Energia | `ha_manage_energy_prefs` |
 
-Consequência prática: não dá para conferir md5 arquivo a arquivo contra o host. A prova de que o
-código certo está lá é o `installed_version` do HACS × o commit deste repo.
+Consequência prática: mesmo com SSH, o código da integração só é provado pelo `installed_version`
+do HACS × o commit deste repo; não se compara md5 arquivo a arquivo.
+
+## Pasta das contas e automação (Planner)
+
+`/media/EDP` (constante `const.BILLS_DIR`) guarda as contas da EDP e o `contas.json` — conteúdo
+real e pessoal, **nunca** copiado para o repo. A integração `folder_watcher` observa essa pasta, e a
+automação **"EDP / Lê Contas"** (a criar com o `ha-mcp` **depois do deploy**) dispara em
+`event.folder_watcher_media_edp` com `event_type: closed`, espera 10 s sem novos eventos e chama
+`energy_analytics.ler_contas`; modo `restart`. Nada disso existe ainda: é parte do passo pós-deploy (conferir então se o
+`folder_watcher` aceita `/media/EDP` — não verificado).
 
 ## Entrega = HACS
 
@@ -34,15 +51,15 @@ HACS exige). Adicionado ao HACS como **repositório custom**, categoria `integra
 O caminho de uma mudança até a casa:
 
 ```
-edita aqui → checagem estática → git commit → git push origin main
+edita aqui → checagem estática → git commit → push da branch de trabalho → merge → tag (release)
    → ha_manage_hacs(action="download", repository_id="mmastria/ha-energy-analytics")
    → ha_restart(confirm=True)        ← sem isto o Python do HA segue com o código velho
    → /ea-verify
 ```
 
-**Sem release, o HACS acompanha o branch default e a "versão" é o SHA do commit** — hoje
-`installed_version: 1bafb44`. Cortada a primeira tag `vX.Y.Z`, o HACS resolve por tag e
-`pending_update: true` vira o sinal de que há coisa nova para baixar.
+**Sem release, o HACS acompanha o branch default e a "versão" é o SHA do commit.** Com tag `vX.Y.Z`
+o HACS resolve por tag e `pending_update: true` vira o sinal de que há coisa nova para baixar. O
+`installed_version` atual está em `CLAUDE.md` > Estado (última conferência); não se repete aqui.
 
 ⚠️ Atenção ao owner: o remoto é **`mmastria`** (dois `m`). `github.com/mastria/ha-energy-analytics`
 **não existe** (404) — `documentation` e `issue_tracker` do manifest apontando para lá reprovam na

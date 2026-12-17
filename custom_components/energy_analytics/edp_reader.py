@@ -1,0 +1,299 @@
+"""Leitor das contas da EDP: XML da NF3e (exato) ou texto do PDF (regras fixas do layout EDP).
+
+Só biblioteca padrão + pypdf (importado só ao ler PDF). Chamado do executor geral: faz I/O de
+arquivo, nunca no event loop. Gera um registro por conta, sem dados pessoais (nome, CPF,
+endereço, telefone, e-mail, GPS, código de barras e débito automático ficam de fora).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import xml.etree.ElementTree as ET
+
+NS = "{http://www.portalfiscal.inf.br/nf3e}"
+MESES = {m: i + 1 for i, m in enumerate("JAN FEV MAR ABR MAI JUN JUL AGO SET OUT NOV DEZ".split())}
+SCHEMA = 1
+
+
+def _sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 16), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def _tipo(desc: str) -> tuple[str, str | None]:
+    d = desc.upper()
+    comp = "TUSD" if "TUSD" in d else ("TE" if re.search(r"\bTE\b", d) else None)
+    if "ILUM" in d:
+        return "cip", None
+    if any(k in d for k in ("DEDU", "COMPENS", "INTERRUP", "DURAÇÃO", "DURACAO", "BÔNUS", "BONUS")):
+        return "deducao", None
+    if "JUROS" in d or "MULTA" in d or "ATUALIZA" in d:
+        return "encargo", None
+    inj = "INJ" in d
+    if "BANDEIRA" in d:
+        return ("bandeira_injetada" if inj else "bandeira"), None
+    if inj:
+        return "injecao", comp
+    if "ENERGIA" in d or "CONSUMO" in d or "FORNECIDA" in d:
+        return "consumo", comp
+    return "outro", comp
+
+
+CREDITO = {"injecao", "bandeira_injetada", "deducao"}
+
+
+def _resumo(c: dict) -> dict:
+    it = c["itens"]
+    def soma(tipo, comp=None, campo="valor"):
+        return round(sum(i[campo] or 0 for i in it if i["tipo"] == tipo and (comp is None or i["componente"] == comp)), 4)
+    cons = [i for i in it if i["tipo"] == "consumo" and i["componente"] == "TUSD"] or [i for i in it if i["tipo"] == "consumo"]
+    inj = [i for i in it if i["tipo"] == "injecao" and i["componente"] == "TUSD"] or [i for i in it if i["tipo"] == "injecao"]
+    def tar(tipo, comp, campo):
+        v = [i[campo] for i in it if i["tipo"] == tipo and i["componente"] == comp and i[campo]]
+        return v[0] if v else None
+    c["consumo_kwh"] = round(sum(i["kwh"] or 0 for i in cons), 4)
+    c["injetado_kwh"] = round(abs(sum(i["kwh"] or 0 for i in inj)), 4)
+    c["tarifas"] = {
+        "te_aneel": tar("consumo", "TE", "tarifa_aneel"),
+        "tusd_aneel": tar("consumo", "TUSD", "tarifa_aneel"),
+        "te_com_tributos": tar("consumo", "TE", "tarifa_com_tributos"),
+        "tusd_com_tributos": tar("consumo", "TUSD", "tarifa_com_tributos"),
+        "credito_te_com_tributos": tar("injecao", "TE", "tarifa_com_tributos"),
+        "credito_tusd_com_tributos": tar("injecao", "TUSD", "tarifa_com_tributos"),
+    }
+    c["valores"] = {
+        "consumo": soma("consumo"),
+        "injecao": soma("injecao"),
+        "bandeira": soma("bandeira"),
+        "bandeira_injetada": soma("bandeira_injetada"),
+        "cip": soma("cip"),
+        "deducoes": soma("deducao"),
+        "encargos": soma("encargo"),
+        "outros": soma("outro"),
+    }
+    return c
+
+
+def _validar(c: dict) -> dict:
+    obs = []
+    s = round(sum(i["valor"] for i in c["itens"]), 2)
+    if abs(s - c["total"]) > 0.05:
+        obs.append(f"soma dos itens {s:.2f} difere do total {c['total']:.2f}")
+    for i in c["itens"]:
+        if i["kwh"] and i["tarifa_com_tributos"]:
+            calc = abs(i["kwh"]) * i["tarifa_com_tributos"]
+            if abs(calc - abs(i["valor"])) > 0.05:
+                obs.append(f"{i['descricao']}: kWh x tarifa = {calc:.2f}, valor {abs(i['valor']):.2f}")
+    if not c["consumo_kwh"]:
+        obs.append("consumo em kWh não encontrado")
+    if not c.get("periodo", {}).get("inicio"):
+        obs.append("período de leitura não encontrado")
+    c["validacao"] = {"ok": not obs, "observacoes": obs}
+    return c
+
+
+def ler_xml(path: str) -> dict | None:
+    if os.path.getsize(path) < 500:
+        return None
+    try:
+        raiz = ET.parse(path).getroot()
+    except ET.ParseError:
+        return None
+    inf = raiz.find(f".//{NS}infNF3e")
+    if inf is None:
+        return None
+    g = lambda e, t: (e.find(f".//{NS}{t}").text if e is not None and e.find(f".//{NS}{t}") is not None else None)
+    ide, fat, tot, ac, med = (inf.find(f"{NS}{x}") for x in ("ide", "gFat", "total", "acessante", "gMed"))
+    comp = g(fat, "CompetFat")
+    itens = []
+    for det in inf.iter(f"{NS}det"):
+        p = det.find(f".//{NS}prod")
+        desc = g(p, "xProd") or ""
+        cod = g(p, "cProd") or ""
+        tipo, cmp_ = _tipo(desc)
+        if re.fullmatch(r"ZC\d\d8\d", cod):  # ZC0381, ZC5184...: parcela da energia injetada
+            tipo = {"bandeira": "bandeira_injetada", "consumo": "injecao"}.get(tipo, tipo)
+        v = float(g(p, "vProd") or 0)
+        q = g(p, "qFaturada")
+        u = g(p, "uMed")
+        kwh = float(q) if q and u == "2" else None
+        sinal = -1 if tipo in CREDITO else 1
+        itens.append({
+            "codigo": g(p, "cProd"), "descricao": desc, "tipo": tipo, "componente": cmp_,
+            "kwh": (sinal * kwh) if kwh is not None else None,
+            "tarifa_com_tributos": float(g(p, "vItem")) if g(p, "vItem") and kwh is not None else None,
+            "tarifa_aneel": float(g(det, "vTarifHom")) if g(det, "vTarifHom") else None,
+            "valor": round(sinal * v, 2),
+            "icms": float(g(det, "vICMS")) if g(det, "vICMS") else 0.0,
+        })
+    ini, fim = g(med, "dMedAnt"), g(med, "dMedAtu")
+    saldo = inf.find(f".//{NS}gSaldoCred")
+    c = {
+        "referencia": f"{comp[:4]}-{comp[4:]}",
+        "fonte": "xml",
+        "nota_fiscal": g(ide, "nNF"),
+        "emissao": (g(ide, "dhEmi") or "")[:10] or None,
+        "vencimento": g(fat, "dVencFat"),
+        "proxima_leitura": g(fat, "dProxLeitura"),
+        "instalacao": g(ac, "idAcesso"),
+        "modalidade": {"01": "convencional", "02": "branca"}.get(g(ac, "tpModTar"), g(ac, "tpModTar")),
+        "periodo": {"inicio": ini, "fim": fim,
+                    "dias": (dt.date.fromisoformat(fim) - dt.date.fromisoformat(ini)).days if ini and fim else None},
+        "potencia_geracao_kw": float(g(inf, "vPotInst")) if g(inf, "vPotInst") else None,
+        "saldo_creditos_kwh": float(g(saldo, "vSaldAtual")) if g(saldo, "vSaldAtual") else None,
+        "itens": itens,
+        "impostos": {"icms": float(g(tot, "vICMS") or 0), "pis": float(g(tot, "vPISEfet") or 0),
+                     "cofins": float(g(tot, "vCOFINSEfet") or 0), "ibs": float(g(tot, "vIBS") or 0),
+                     "cbs": float(g(tot, "vCBS") or 0)},
+        "total": float(g(tot, "vNF")),
+        "confirmada": False,
+    }
+    return _validar(_resumo(c))
+
+
+_NUM = r"[\d.]+,\d+-?"
+
+
+def _n(s: str) -> float:
+    neg = s.endswith("-")
+    v = float(s.rstrip("-").replace(".", "").replace(",", "."))
+    return -v if neg else v
+
+
+def ler_pdf(path: str) -> dict | None:
+    from pypdf import PdfReader
+    txt = "\n".join(p.extract_text(extraction_mode="layout") for p in PdfReader(path).pages)
+    return ler_texto_pdf(txt)
+
+
+def ler_texto_pdf(txt: str) -> dict | None:
+    lines = txt.splitlines()
+    c = {"fonte": "pdf", "itens": [], "confirmada": False}
+    m = re.search(r"\b(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)/(\d{4})\s+(\d\d/\d\d/\d{4})\s+(" + _NUM + ")", txt)
+    if not m:
+        return None
+    c["referencia"] = f"{m.group(2)}-{MESES[m.group(1)]:02d}"
+    d = lambda s: dt.datetime.strptime(s, "%d/%m/%Y").date().isoformat()
+    c["vencimento"] = d(m.group(3))
+    c["total"] = _n(m.group(4))
+    p = re.search(r"(\d\d/\d\d/\d{4})\s+(\d\d/\d\d/\d{4})\s+(\d+)\s+(\d\d/\d\d/\d{4})", txt)
+    c["periodo"] = {"inicio": d(p.group(1)), "fim": d(p.group(2)), "dias": int(p.group(3))} if p else {}
+    c["proxima_leitura"] = d(p.group(4)) if p else None
+    nf = re.search(r"NOTA FISCAL N[°º]\s*([\d.]+)", txt)
+    c["nota_fiscal"] = nf.group(1).replace(".", "") if nf else None
+    em = re.search(r"DATA DE EMISS[ÃA]O:\s*(\d\d/\d\d/\d{4})", txt)
+    c["emissao"] = d(em.group(1)) if em else None
+    uc = re.search(r"\b(\d\.\d{3}\.\d{3}\.\d{3}\.\d{3}-\d\d)\b", txt)
+    c["instalacao"] = uc.group(1) if uc else None
+    mod = re.search(r"Modalidade Tarif[áa]ria:\s*(\w+)", txt)
+    c["modalidade"] = mod.group(1).lower() if mod else None
+    item = re.compile(r"^\s*(\d{4})\s+(.+?)\s{2,}(?:kWh\s+(" + _NUM + r")\s+(" + _NUM + r")\s+)?(" + _NUM + r")(?:\s+(" + _NUM + r"))?(?:\s+(" + _NUM + r"))?(?:\s+(" + _NUM + r"))?(?:\s+(" + _NUM + r"))?(?:\s+(" + _NUM + r"))?")
+    for ln in lines:
+        mm = item.match(ln)
+        if not mm:
+            continue
+        cod, desc = mm.group(1), mm.group(2).strip()
+        tipo, comp = _tipo(desc)
+        if mm.group(3):  # linha de energia: qtd, tarifa, valor, pis/cofins, base, aliq, icms, tarifa aneel
+            nums = [mm.group(k) for k in range(5, 11) if mm.group(k)]
+            kwh, tarifa, valor = _n(mm.group(3)), _n(mm.group(4)), _n(nums[0])
+            icms = abs(_n(nums[4])) if len(nums) > 4 else 0.0
+            aneel = _n(nums[5]) if len(nums) > 5 else None
+        else:
+            kwh, tarifa, valor, icms, aneel = None, None, _n(mm.group(5)), 0.0, None
+        c["itens"].append({"codigo": cod, "descricao": desc, "tipo": tipo, "componente": comp,
+                           "kwh": kwh, "tarifa_com_tributos": tarifa, "tarifa_aneel": aneel,
+                           "valor": round(valor, 2), "icms": icms})  # no PDF o sinal vem impresso
+    if not c["itens"]:
+        return None
+    c["impostos"] = {"icms": round(sum(i["icms"] * (1 if i["valor"] >= 0 else -1) for i in c["itens"]), 2)}
+    sal = re.search(r"Saldo Atualizado no m[êe]s\s+(" + _NUM + ")", txt)
+    c["saldo_creditos_kwh"] = _n(sal.group(1)) if sal else None
+    return _validar(_resumo(c))
+
+
+def ler_conta(base: str) -> dict | None:
+    """base = caminho sem extensão (ex.: /media/EDP/2026-01). XML primeiro, depois PDF."""
+    arquivos = {}
+    c = None
+    if os.path.exists(base + ".xml"):
+        arquivos["xml"] = {"nome": os.path.basename(base) + ".xml", "sha256": _sha(base + ".xml")}
+        c = ler_xml(base + ".xml")
+    if os.path.exists(base + ".pdf"):
+        arquivos["pdf"] = {"nome": os.path.basename(base) + ".pdf", "sha256": _sha(base + ".pdf")}
+        if c is None:
+            c = ler_pdf(base + ".pdf")
+    if c is None:
+        return None
+    c["arquivos"] = arquivos
+    return c
+
+
+_PREF_CONT = "período começa em"
+
+
+def montar(pasta: str, anterior: dict | None = None) -> dict:
+    """Lê todas as contas da pasta. Contas já lidas com os mesmos arquivos são reaproveitadas."""
+    antigas = {c["referencia"]: c for c in (anterior or {}).get("contas", [])}
+    bases = sorted({os.path.splitext(f)[0] for f in os.listdir(pasta)
+                    if re.fullmatch(r"\d{4}-\d\d\.(pdf|xml)", f)})
+    contas, novas, falhas = [], [], []
+    for b in bases:
+        ref = b
+        caminho = os.path.join(pasta, b)
+        try:  # sha e leitura no mesmo try: arquivo ilegivel (permissao, I/O) nao aborta a varredura
+            shas = {ext: _sha(f"{caminho}.{ext}") for ext in ("xml", "pdf") if os.path.exists(f"{caminho}.{ext}")}
+            velha = antigas.get(ref)
+            if velha and {k: v["sha256"] for k, v in velha.get("arquivos", {}).items()} == shas:
+                contas.append(velha)  # mesmos arquivos: a conta (e a conferencia do usuario) se mantem
+                continue
+            c = ler_conta(caminho)
+        except Exception as e:  # só a classe do erro, sem dados
+            falhas.append({"arquivo": b, "motivo": type(e).__name__})
+            continue
+        if c:
+            # Arquivo novo ou trocado: o que o usuario conferiu era outro conteudo.
+            c["confirmada"] = False
+            contas.append(c)
+            novas.append(ref)
+    contas.sort(key=lambda c: c["referencia"])
+    for c in contas:  # observações de continuidade são recalculadas a cada execução (não ficam no cache)
+        v = c["validacao"]
+        v["observacoes"] = [o for o in v["observacoes"] if not o.startswith(_PREF_CONT)]
+        v["ok"] = not v["observacoes"]
+    for a, b in zip(contas, contas[1:]):
+        ia, ib = a.get("periodo", {}).get("fim"), b.get("periodo", {}).get("inicio")
+        if ia and ib and ia != ib:
+            b["validacao"]["observacoes"].append(f"{_PREF_CONT} {ib}, a conta anterior termina em {ia}")
+            b["validacao"]["ok"] = False
+    return {"schema": SCHEMA, "gerado_em": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "distribuidora": "EDP São Paulo", "contas": contas, "lidas_agora": novas, "falhas": falhas}
+
+
+def referencia_do_arquivo(path: str) -> str | None:
+    """'/x/2026-03.pdf' -> '2026-03'; nome fora do padrão AAAA-MM.pdf|xml -> None."""
+    m = re.fullmatch(r"(\d{4})-(0[1-9]|1[0-2])\.(?:pdf|xml)", os.path.basename(path))
+    return f"{m.group(1)}-{m.group(2)}" if m else None
+
+
+def gravar(pasta: str) -> dict:
+    """Lê contas.json anterior (se íntegro), remonta e grava por .tmp + os.replace."""
+    destino = os.path.join(pasta, "contas.json")
+    anterior = None
+    if os.path.exists(destino):
+        try:
+            with open(destino, encoding="utf-8") as f:
+                anterior = json.load(f)
+        except (OSError, ValueError):
+            anterior = None
+    resultado = montar(pasta, anterior)
+    with open(destino + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(resultado, f, ensure_ascii=False, indent=1)
+    os.replace(destino + ".tmp", destino)
+    return resultado

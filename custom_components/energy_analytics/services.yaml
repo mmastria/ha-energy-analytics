@@ -1,0 +1,2 @@
+# Servicos da integracao. Sem campos: le a pasta das contas da EDP e regrava o contas.json.
+ler_contas: {}

@@ -1,5 +1,5 @@
 ---
-description: Prova de runtime da integração — carregou, painel na sidebar, os dois comandos WS respondem, reload sem "Overwriting panel". Uso /ea-verify [quick|full]
+description: Prova de runtime da integração — carregou, abas Planner/Analytics, comandos WS, 16 entidades de regra, upload de conta, reload sem "Overwriting panel". Uso /ea-verify [quick|full]
 ---
 
 Verificação de que a integração está **de fato** funcionando no HA. Arg `$ARGUMENTS`
@@ -35,11 +35,15 @@ Use a **extensão do Chrome** (`claude-in-chrome`), não o Playwright: ela reapr
 usuário. O Playwright sobe perfil limpo e cai no `/auth/authorize` — e login com senha não é coisa
 que se faça por automação.
 
-- navegar para `http://homeassistant:8123/energy-analytics`
+- navegar para `http://homeassistant:8123/energy-analytics` — abre na aba **Planner** (padrão); a
+  aba **Analytics** carrega o `analytics.js`/ECharts só quando é aberta
 - **Energy Analytics** na sidebar, com `mdi:chart-bell-curve-cumulative` (só admin vê). Ela é longa:
   **role até o fim** antes de dizer que não está lá
-- a árvore carrega com **33 linhas** e indentação = `energy_analytics/tree` respondeu
-- marcar `PWM Grid Energy` desenha o gráfico = `energy_analytics/series` respondeu
+- **aba Analytics**: a árvore carrega com **33 linhas** e indentação = `energy_analytics/tree`
+  respondeu; marcar `PWM Grid Energy` desenha o gráfico = `energy_analytics/series` respondeu
+  (continua valendo o que passava nos passos 1–5 da v0.1.1)
+- **aba Planner**: renderiza o selo, a tabela de regras, "Todos os dias" e "Estimado base anual"
+  (= `planner_rules` + `planner_data` responderam); sem aviso vermelho de carga
 - console sem erro **do painel**; screenshot para o registro
 
 ⚠️ **A primeira screenshot costuma sair preta** — é a página ainda montando, não falha do painel.
@@ -54,7 +58,8 @@ function deepFind(sel, root=document, seen=new Set()){ if(seen.has(root))return 
   const h=root.querySelector&&root.querySelector(sel); if(h)return h;
   for(const n of (root.querySelectorAll?root.querySelectorAll("*"):[])) if(n.shadowRoot){
     const r=deepFind(sel,n.shadowRoot,seen); if(r)return r;} return null;}
-const el = deepFind("energy-analytics-panel");   // el.shadowRoot, el._hass, el.shadowRoot.getElementById('from')
+const el = deepFind("energy-analytics-panel");   // invólucro: el._views.planner / el._views.analytics
+// dentro do Analytics: el._views.analytics.shadowRoot.getElementById('from')
 ```
 
 O registro do painel também sai direto do hass:
@@ -62,6 +67,31 @@ O registro do painel também sai direto do hass:
 
 **Regressão a testar sempre** (invariante 8b): esvaziar o campo `Até` e clicar ▶ **não** pode
 lançar nada nem deslocar `De`. Já foi `RangeError: Invalid time value`, corrigido na v0.1.1.
+
+## 4b. Planner — backend (sem browser)
+
+```
+ha_call_service(ws_command="energy_analytics/planner_rules")       # valores + tabela (16 linhas)
+ha_call_service(ws_command="energy_analytics/planner_data",
+                data={"from": "<ontem-30>", "to": "<ontem>"})       # d0, n, h (24·n), fc, util, cost, gaps…
+ha_call_service(ws_command="energy_analytics/bills")                # {contas, falhas, erro}
+```
+- **16 entidades**: `ha_search`/`ha_get_state` em `number.planner_*` (15) e
+  `switch.planner_correcao_geracao_real` (1), todas com `entity_category: config`, device
+  "Energy Analytics Planner".
+- **`planner_apply`** inválido recusa: `{"valores": {"soc_minimo": 95}}` → erro `invalid_rules` com
+  `error.erros` (lista). Um apply **válido** muda estado de produção — só com confirmação do usuário
+  (ex.: reaplicar os valores atuais devolvidos por `planner_rules`).
+- **`bills_scan`** (admin): `{lidas_agora, falhas, total}`; confira depois `/media/EDP/contas.json`
+  pelo `ha-ssh`.
+- **Upload**: `POST /api/energy_analytics/bills` com token de **admin** e um arquivo **sintético**
+  (nunca conta real) devolve `{acao, referencia, mensagem}`; sem admin → 403; mesma referência com
+  conteúdo diferente → `recusar` (409). Pelo navegador: botão "Enviar conta". Depois do teste,
+  apague o arquivo sintético da pasta (pelo `ha-ssh`, com aprovação) **e rode `bills_scan` de novo**
+  para a entrada dele sair do `contas.json`.
+- **Serviço**: `ha_call_service(domain="energy_analytics", service="ler_contas")` → notificação
+  persistente "Energy Analytics: contas da EDP".
+- **Hassfest/logs**: procurar aviso do serviço registrado em `async_setup_entry` (ver `decisions.md`).
 
 ## 5. `full` — ciclo de reload
 Recarregar a entry **2×** (Configurações → Dispositivos e serviços → ⋮ → Recarregar) e conferir
@@ -72,7 +102,9 @@ que o log **não** traz `ValueError: Overwriting panel` (invariante H3) nem
 
 Uma linha por item: passou / falhou / **não verificado**. Não diga que funciona sem ter visto.
 
-Estado conhecido (2026-08-02, `v0.1.1`): **passos 1–5 todos OK.** HACS `installed_version: v0.1.1`,
+Estado conhecido (2026-08-02, `v0.1.1`, só Analytics): **passos 1–5 todos OK.** O Planner (v0.5.0)
+**ainda não foi verificado em runtime** — nenhum item do passo 4b passou.
+Histórico da v0.1.1: HACS `installed_version: v0.1.1`,
 entry `loaded`, log limpo, painel na sidebar, gráfico traçado (192 pontos num dia parcial, 288 num
 dia completo), console sem erro do painel, reload 2× sem `Overwriting panel`.
 
