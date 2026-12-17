@@ -110,9 +110,9 @@ await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)      # se
 await hass.config_entries.async_unload_platforms(entry, PLATFORMS)          # unload (retornar o resultado)
 ```
 
-Entidades com `_attr_has_entity_name` **não** usado: o `entity_id` sai do `name`
-(`"Planner SOC meta"` → `number.planner_soc_meta`), então o slug do nome tem de ser exatamente
-`planner_<key>` (teste em `test_rules`). `unique_id = planner_<key>`, `should_poll=False`,
+Entidades com `_attr_has_entity_name = True` e device "Planner": o `entity_id` é o slug de
+`"Planner " + rótulo` (`"SOC meta"` → `number.planner_soc_meta`), exatamente `planner_<key>` (teste em
+`test_rules`). `unique_id = planner_<key>`, `should_poll=False`,
 `EntityCategory.CONFIG`, `DeviceInfo(identifiers={(DOMAIN, "planner")})`. `NumberMode.BOX`, passo e
 unidade vêm de `RuleSpec`. Nomes pt-BR fixos em `rules.ROTULOS` (sem traduções de entidade).
 `async_set_native_value`/`async_turn_on|off` chamam `rules.async_aplicar`; `RulesError` é `ValueError`,

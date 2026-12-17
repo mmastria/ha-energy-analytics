@@ -59,25 +59,25 @@ RULES: tuple[RuleSpec, ...] = (
 
 BY_KEY: dict[str, RuleSpec] = {r.key: r for r in RULES}
 
-# Nome das entidades. has_entity_name=False: o entity_id sai do nome, entao o slug do nome precisa
-# ser exatamente planner_<key> (garantido por teste).
+# Nome das entidades. has_entity_name=True: o HA antepoe o nome do device ("Planner"), entao o slug de
+# "Planner <rotulo>" precisa ser exatamente planner_<key> (garantido por teste).
 ROTULOS: dict[str, str] = {
-    "soc_meta": "Planner SOC meta",
-    "soc_minimo": "Planner SOC mínimo",
-    "capacidade": "Planner capacidade",
-    "eficiencia_bateria": "Planner eficiência bateria",
-    "eficiencia_inversor": "Planner eficiência inversor",
-    "potencia_maxima": "Planner potência máxima",
-    "inicio_descarga": "Planner início descarga",
-    "p10_noite": "Planner P10 noite",
-    "folga_noite": "Planner folga noite",
-    "p10_dia": "Planner P10 dia",
-    "folga_dia": "Planner folga dia",
-    "correcao_geracao_real": "Planner correção geração real",
-    "fator_fora_ponta": "Planner fator fora ponta",
-    "fator_intermediario": "Planner fator intermediário",
-    "fator_ponta": "Planner fator ponta",
-    "fator_credito": "Planner fator crédito",
+    "soc_meta": "SOC meta",
+    "soc_minimo": "SOC mínimo",
+    "capacidade": "capacidade",
+    "eficiencia_bateria": "eficiência bateria",
+    "eficiencia_inversor": "eficiência inversor",
+    "potencia_maxima": "potência máxima",
+    "inicio_descarga": "início descarga",
+    "p10_noite": "P10 noite",
+    "folga_noite": "folga noite",
+    "p10_dia": "P10 dia",
+    "folga_dia": "folga dia",
+    "correcao_geracao_real": "correção geração real",
+    "fator_fora_ponta": "fator fora ponta",
+    "fator_intermediario": "fator intermediário",
+    "fator_ponta": "fator ponta",
+    "fator_credito": "fator crédito",
 }
 
 

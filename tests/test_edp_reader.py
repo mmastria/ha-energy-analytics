@@ -58,6 +58,8 @@ class LerXml(unittest.TestCase):
         s = json.dumps(c)
         self.assertNotIn("FULANO", s)
         self.assertNotIn("00000000000", s)
+        self.assertNotIn("instalacao", c)
+        self.assertNotIn("nota_fiscal", c)
 
     def test_xml_bandeira_injetada(self):
         extra = ('<det nItem="6"><prod><cProd>ZC0381</cProd><xProd>ADICIONAL DE BANDEIRA AMARELA</xProd>'
@@ -90,6 +92,8 @@ class LerTexto(unittest.TestCase):
         self.assertEqual(c["consumo_kwh"], 829)
         self.assertEqual(c["injetado_kwh"], 281)
         self.assertTrue(c["validacao"]["ok"], c["validacao"])
+        self.assertNotIn("instalacao", c)
+        self.assertNotIn("nota_fiscal", c)
 
     def test_texto_sem_conta(self):
         self.assertIsNone(r.ler_texto_pdf("nada a ver"))
@@ -105,6 +109,14 @@ class Montar(unittest.TestCase):
              .replace("2026-11-26", "@FIM@").replace("2026-10-28", ini).replace("@FIM@", fim) + extra)
         with open(os.path.join(self.tmp, ref + ".xml"), "w", encoding="utf-8") as f:
             f.write(t)
+
+    def test_reaproveitada_perde_identificadores_antigos(self):
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        d1 = r.montar(self.tmp, None)
+        d1["contas"][0].update(instalacao="X", nota_fiscal="Y")
+        d2 = r.montar(self.tmp, d1)
+        self.assertNotIn("instalacao", d2["contas"][0])
+        self.assertNotIn("nota_fiscal", d2["contas"][0])
 
     def test_montar_reaproveita(self):
         self._xml("2026-11", "2026-10-28", "2026-11-26")

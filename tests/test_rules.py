@@ -58,7 +58,7 @@ class TestRules(unittest.TestCase):
 
     def test_rotulos_geram_entity_id_do_spec(self):
         for r in rules.RULES:
-            nome = unicodedata.normalize("NFKD", rules.ROTULOS[r.key]).encode("ascii", "ignore").decode()
+            nome = unicodedata.normalize("NFKD", "Planner " + rules.ROTULOS[r.key]).encode("ascii", "ignore").decode()
             self.assertEqual(re.sub(r"\W+", "_", nome.lower()), f"planner_{r.key}")
 
     def test_validar_tipo(self):

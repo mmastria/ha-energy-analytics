@@ -137,11 +137,9 @@ def ler_xml(path: str) -> dict | None:
     c = {
         "referencia": f"{comp[:4]}-{comp[4:]}",
         "fonte": "xml",
-        "nota_fiscal": g(ide, "nNF"),
         "emissao": (g(ide, "dhEmi") or "")[:10] or None,
         "vencimento": g(fat, "dVencFat"),
         "proxima_leitura": g(fat, "dProxLeitura"),
-        "instalacao": g(ac, "idAcesso"),
         "modalidade": {"01": "convencional", "02": "branca"}.get(g(ac, "tpModTar"), g(ac, "tpModTar")),
         "periodo": {"inicio": ini, "fim": fim,
                     "dias": (dt.date.fromisoformat(fim) - dt.date.fromisoformat(ini)).days if ini and fim else None},
@@ -185,12 +183,8 @@ def ler_texto_pdf(txt: str) -> dict | None:
     p = re.search(r"(\d\d/\d\d/\d{4})\s+(\d\d/\d\d/\d{4})\s+(\d+)\s+(\d\d/\d\d/\d{4})", txt)
     c["periodo"] = {"inicio": d(p.group(1)), "fim": d(p.group(2)), "dias": int(p.group(3))} if p else {}
     c["proxima_leitura"] = d(p.group(4)) if p else None
-    nf = re.search(r"NOTA FISCAL N[°º]\s*([\d.]+)", txt)
-    c["nota_fiscal"] = nf.group(1).replace(".", "") if nf else None
     em = re.search(r"DATA DE EMISS[ÃA]O:\s*(\d\d/\d\d/\d{4})", txt)
     c["emissao"] = d(em.group(1)) if em else None
-    uc = re.search(r"\b(\d\.\d{3}\.\d{3}\.\d{3}\.\d{3}-\d\d)\b", txt)
-    c["instalacao"] = uc.group(1) if uc else None
     mod = re.search(r"Modalidade Tarif[áa]ria:\s*(\w+)", txt)
     c["modalidade"] = mod.group(1).lower() if mod else None
     item = re.compile(r"^\s*(\d{4})\s+(.+?)\s{2,}(?:kWh\s+(" + _NUM + r")\s+(" + _NUM + r")\s+)?(" + _NUM + r")(?:\s+(" + _NUM + r"))?(?:\s+(" + _NUM + r"))?(?:\s+(" + _NUM + r"))?(?:\s+(" + _NUM + r"))?(?:\s+(" + _NUM + r"))?")
@@ -251,7 +245,9 @@ def montar(pasta: str, anterior: dict | None = None) -> dict:
             shas = {ext: _sha(f"{caminho}.{ext}") for ext in ("xml", "pdf") if os.path.exists(f"{caminho}.{ext}")}
             velha = antigas.get(ref)
             if velha and {k: v["sha256"] for k, v in velha.get("arquivos", {}).items()} == shas:
-                contas.append(velha)  # mesmos arquivos: a conta (e a conferencia do usuario) se mantem
+                # mesmos arquivos: a conta (e a conferencia do usuario) se mantem; identificadores de
+                # versoes antigas do indice (instalacao/nota fiscal) sao descartados
+                contas.append({k: v for k, v in velha.items() if k not in ("instalacao", "nota_fiscal")})
                 continue
             c = ler_conta(caminho)
         except Exception as e:  # só a classe do erro, sem dados
