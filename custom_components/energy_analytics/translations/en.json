@@ -22,5 +22,11 @@
         }
       }
     }
+  },
+  "services": {
+    "ler_contas": {
+      "name": "Read bills",
+      "description": "Reads the EDP bills folder, rebuilds the contas.json index and posts a persistent notification with the result."
+    }
   }
 }

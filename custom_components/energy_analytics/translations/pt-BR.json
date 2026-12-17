@@ -22,5 +22,11 @@
         }
       }
     }
+  },
+  "services": {
+    "ler_contas": {
+      "name": "Ler contas",
+      "description": "Lê a pasta das contas da EDP, refaz o índice contas.json e cria uma notificação persistente com o resultado."
+    }
   }
 }

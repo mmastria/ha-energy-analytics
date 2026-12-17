@@ -13,8 +13,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import series, tree as tree_mod
-from .const import CONF_MAX_DAYS, DEFAULT_MAX_DAYS, DOMAIN, MIN_DATE
+from . import bills_api, planner_data, rules, series, tree as tree_mod
+from .const import BILLS_DIR, CONF_MAX_DAYS, DEFAULT_MAX_DAYS, DOMAIN, MIN_DATE
 from .energy_tree import async_get_tree
 
 
@@ -28,6 +28,9 @@ def async_register(hass: HomeAssistant) -> None:
     """Registra os comandos. Re-registrar sobrescreve o handler — seguro no reload."""
     websocket_api.async_register_command(hass, ws_tree)
     websocket_api.async_register_command(hass, ws_series)
+    for cmd in (ws_planner_data, ws_planner_rules, ws_planner_apply,
+                ws_bills, ws_bills_scan, ws_bill_confirm):
+        websocket_api.async_register_command(hass, cmd)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/tree"})
@@ -77,3 +80,108 @@ async def ws_series(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "energy_not_configured", str(err))
         return
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/planner_data",
+    vol.Required("from"): str,
+    vol.Required("to"): str,
+})
+@websocket_api.async_response
+async def ws_planner_data(hass: HomeAssistant, connection, msg) -> None:
+    """Dados do Planner (horas, previsao, dias uteis, custo). Mesmo teto de dias do `series`."""
+    try:
+        d_from = dt.date.fromisoformat(msg["from"])
+        d_to = dt.date.fromisoformat(msg["to"])
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "data invalida (YYYY-MM-DD)")
+        return
+    if d_to < d_from:
+        d_from, d_to = d_to, d_from
+    ndays = (d_to - d_from).days + 1
+    if ndays > _max_days(hass):
+        connection.send_error(msg["id"], "invalid_request",
+                              f"intervalo de {ndays} dias excede o limite de {_max_days(hass)}")
+        return
+    try:
+        result = await planner_data.fetch(hass, d_from, d_to)
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_request", str(err))
+        return
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "energy_not_configured", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/planner_rules"})
+@websocket_api.async_response
+async def ws_planner_rules(hass: HomeAssistant, connection, msg) -> None:
+    """Valores atuais das regras (store) + a tabela (limites) para a UI."""
+    store = await rules.async_get_rules(hass)
+    connection.send_result(msg["id"], {
+        "valores": dict(store.valores),
+        "aplicado_em": store.aplicado_em,
+        "tabela": [{"key": r.key, "kind": r.kind, "default": r.default, "min": r.min,
+                    "max": r.max, "step": r.step, "unit": r.unit} for r in rules.RULES],
+    })
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/planner_apply",
+    vol.Required("valores"): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_planner_apply(hass: HomeAssistant, connection, msg) -> None:
+    """Aplica as regras (mesmo caminho das entidades number/switch). Invalido -> `invalid_rules`."""
+    try:
+        aplicado_em = await rules.async_aplicar(hass, msg["valores"])
+    except rules.RulesError as err:
+        # send_error nao aceita campos extras: monta a mensagem de erro com a lista em `erros`.
+        connection.send_message({
+            "id": msg["id"], "type": "result", "success": False,
+            "error": {"code": "invalid_rules", "message": "; ".join(err.erros),
+                      "erros": list(err.erros)},
+        })
+        return
+    store = await rules.async_get_rules(hass)
+    connection.send_result(msg["id"], {"aplicado_em": aplicado_em, "valores": dict(store.valores)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/bills"})
+@websocket_api.async_response
+async def ws_bills(hass: HomeAssistant, connection, msg) -> None:
+    """Contas do `contas.json` (sem instalacao/nota fiscal). Arquivo ausente/ruim nao e' erro."""
+    contas, falhas, erro = await hass.async_add_executor_job(planner_data.ler_contas, BILLS_DIR)
+    connection.send_result(msg["id"], {
+        "contas": bills_api.resumo_contas(contas), "falhas": falhas, "erro": erro})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/bills_scan"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_bills_scan(hass: HomeAssistant, connection, msg) -> None:
+    """Relê a pasta das contas, regrava o indice e notifica (mesmo que o servico `ler_contas`)."""
+    try:
+        res = await bills_api.async_ler_contas(hass)
+    except OSError as err:
+        connection.send_error(msg["id"], "bills_unavailable", type(err).__name__)
+        return
+    connection.send_result(msg["id"], {
+        "lidas_agora": res.get("lidas_agora", []), "falhas": res.get("falhas", []),
+        "total": len(res.get("contas", []))})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/bill_confirm",
+    vol.Required("referencia"): vol.Match(r"^\d{4}-(0[1-9]|1[0-2])$"),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_bill_confirm(hass: HomeAssistant, connection, msg) -> None:
+    """Marca a conta como conferida pelo usuario (`confirmada: true`)."""
+    if not await bills_api.async_confirmar(hass, msg["referencia"]):
+        connection.send_error(msg["id"], "not_found", "conta nao encontrada no contas.json")
+        return
+    connection.send_result(msg["id"], {"referencia": msg["referencia"], "confirmada": True})

@@ -1,6 +1,7 @@
 """Energy Analytics — perfis diarios de 24 h sobrepostos das entidades do Energy Dashboard.
 
-Registra: os arquivos estaticos do painel, o painel na sidebar e os comandos WebSocket.
+Registra: os arquivos estaticos do painel, o painel na sidebar, os comandos WebSocket, a view de
+upload das contas e o servico `ler_contas`.
 Entidades number/switch (regras do Planner) vivem em number.py/switch.py; o resto e' so' leitura
 sobre o recorder.
 """
@@ -13,7 +14,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from . import rules, websocket
+from . import bills_api, rules, websocket
 from .const import (
     CONF_MAX_DAYS,
     DEFAULT_MAX_DAYS,
@@ -42,6 +43,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data[_STATIC_DONE] = True
 
     websocket.async_register(hass)
+    bills_api.async_register_view(hass)     # uma vez por processo (flag em hass.data)
+    bills_api.async_register_service(hass)
 
     await panel_custom.async_register_panel(
         hass,
