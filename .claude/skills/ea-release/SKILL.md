@@ -25,7 +25,7 @@ uma API nova exigir piso maior.
 
 ## Passos
 
-1. Bump em `manifest.json`, em `const.VERSION` **e** em `pyproject.toml` (SemVer). Hoje: `0.4.0`.
+1. Bump em `manifest.json`, em `const.VERSION` **e** em `pyproject.toml` (SemVer). Hoje: `0.5.0`.
 2. Checagem estática (a mesma da skill `ea-deploy`, passo 1) + `uv run python -m unittest discover -s tests`.
 3. Commit + tag + push:
    ```bash

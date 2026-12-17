@@ -135,5 +135,5 @@ usam o preço da conta mais próxima, `fg = fx = 1`, e entram em `borrowed_days`
 
 ## Pendências conhecidas
 
-Lista curta de menores adiados (varredura de `.upload-*`, `async_ler_contas` só com `OSError`, a11y do
+Lista curta de menores adiados (varredura de `.upload-*`, a11y do
 diálogo, etc.): ver *Pendências conhecidas* em `decisions.md`.

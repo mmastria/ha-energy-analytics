@@ -102,7 +102,7 @@ que o log **não** traz `ValueError: Overwriting panel` (invariante H3) nem
 
 Uma linha por item: passou / falhou / **não verificado**. Não diga que funciona sem ter visto.
 
-Estado conhecido (2026-08-02, `v0.1.1`, só Analytics): **passos 1–5 todos OK.** O Planner (v0.4.0)
+Estado conhecido (2026-08-02, `v0.1.1`, só Analytics): **passos 1–5 todos OK.** O Planner (v0.5.0)
 **ainda não foi verificado em runtime** — nenhum item do passo 4b passou.
 Histórico da v0.1.1: HACS `installed_version: v0.1.1`,
 entry `loaded`, log limpo, painel na sidebar, gráfico traçado (192 pontos num dia parcial, 288 num

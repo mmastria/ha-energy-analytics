@@ -86,7 +86,7 @@ CI (`.github/workflows/validate.yml`): só `hacs/action` + `hassfest`. Nenhum ro
 | `/ea-verify [quick\|full]` | prova de runtime: carregou, abas Planner/Analytics, WS (`tree`/`series`/`planner_*`/`bills*`), 16 entidades, upload |
 | `/ea-logs [n]` | logs do HA filtrados pela integração (`ha_get_logs`) |
 | `/ea-parity [entidade] [de] [ate]` | compara o WS `series` com o Flask (porta 8766) |
-| `/ea-release` | bump do `version` no `manifest.json` **e** em `const.VERSION` + commit + tag + push |
+| `/ea-release` | bump do `version` em `manifest.json`, `const.VERSION` **e** `pyproject.toml` + commit + tag + push |
 
 ## Fluxo de uma consulta
 
@@ -147,7 +147,7 @@ Roteamento completo: **`.claude/HARNESS.md`**. Comece por lá em tarefa não-tri
 
 ## Estado (conferido 2026-08-02 pelo `ha-mcp`; Planner ainda **não** implantado)
 
-O código do Planner (versão **0.4.0**, branch `planner-2026-12-17`) está escrito e testado nas partes
+O código do Planner (versão **0.5.0**, branch `planner-2026-12-17`) está escrito e testado nas partes
 puras, mas **nunca rodou no HA**: view, entidades, WS e telas só se provam depois do `/ea-deploy` +
 `/ea-verify`. Falta também criar a automação **"EDP / Lê Contas"** (folder_watcher em `/media/EDP`
 → `energy_analytics.ler_contas`). O bloco abaixo descreve o que estava instalado em 2026-08-02.

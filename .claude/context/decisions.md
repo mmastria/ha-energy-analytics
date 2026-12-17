@@ -106,9 +106,7 @@ Três regras que valiam sem exceção até aqui passam a ter uma, **só estas**:
 ### Pendências conhecidas (menores, adiadas)
 
 - Temporários `.upload-*` órfãos (processo morto no meio do envio) não são varridos.
-- `async_ler_contas` só captura `OSError`; `ValueError` etc. propagam.
 - A varredura recalcula o SHA-256 de **todos** os arquivos a cada leitura (barato com ~11 contas).
-- O *fallback* `open(…, "xb")` do upload deixa arquivo parcial se a cópia falhar no meio.
 - Acessibilidade do diálogo do Planner: sem Esc, sem armadilha de foco, abas sem `role=tab`.
 - Campo numérico vazio mantém o valor antigo enquanto "Aplicar às regras" continua habilitado.
 - Sem nova tentativa se o `import()` de uma aba falha.
