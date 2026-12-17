@@ -18,7 +18,7 @@ cria 16 (`number`/`switch`). O `async_setup_entry` registra:
 ## Fluxo de uma consulta (Analytics)
 
 ```
-analytics.js  hass.callWS({type:"energy_analytics/series", entities, from, to, source, mode, degree})
+analytics.js  hass.callWS({type:"energy_analytics/series", entities, from, to, source, degree})
    │
    ▼
 websocket.ws_series          valida vol.Schema, aplica o teto max_days

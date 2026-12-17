@@ -7,23 +7,25 @@ description: Cortar uma versão da integração — bump do version no manifest.
 
 ## Onde a versão mora
 
-**Em dois lugares, sempre juntos:**
+**Em três arquivos, sempre juntos (mais a tag):**
 
 1. `custom_components/energy_analytics/manifest.json` → `"version"` — o HACS exige esse campo em
    integração e usa a **última tag** do repositório como versão a baixar;
 2. `custom_components/energy_analytics/const.py` → `VERSION` — vira o `?v=` do `module_url`
-   (cache-busting do `panel.js` e dos irmãos).
+   (cache-busting do `panel.js` e dos irmãos);
+3. `pyproject.toml` → `[project].version`;
+4. a **tag** `vX.Y.Z` — é ela que o HACS oferece como versão instalável.
 
-`tests/test_const.py::test_version_igual_ao_manifest` falha se os dois divergirem — rode a suíte
-antes de commitar. O `version` do `pyproject.toml` é do venv local e não precisa acompanhar. Não há
-versão no `hacs.json`.
+`tests/test_const.py` (`test_version_igual_ao_manifest` e `test_pyproject_na_mesma_versao`) falha se
+os **três arquivos** divergirem — rode a suíte antes de commitar. A tag não é testada: confira a
+mão. Não há versão no `hacs.json`.
 
 `hacs.json` guarda `"homeassistant": "2026.7.0"` = **versão mínima do HA**. Só mexer nele quando
 uma API nova exigir piso maior.
 
 ## Passos
 
-1. Bump em `manifest.json` **e** em `const.VERSION` (SemVer). Hoje: `0.4.0`.
+1. Bump em `manifest.json`, em `const.VERSION` **e** em `pyproject.toml` (SemVer). Hoje: `0.4.0`.
 2. Checagem estática (a mesma da skill `ea-deploy`, passo 1) + `uv run python -m unittest discover -s tests`.
 3. Commit + tag + push:
    ```bash

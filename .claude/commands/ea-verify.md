@@ -86,8 +86,9 @@ ha_call_service(ws_command="energy_analytics/bills")                # {contas, f
   pelo `ha-ssh`.
 - **Upload**: `POST /api/energy_analytics/bills` com token de **admin** e um arquivo **sintético**
   (nunca conta real) devolve `{acao, referencia, mensagem}`; sem admin → 403; mesma referência com
-  conteúdo diferente → `recusar` (409). Pelo navegador: botão "Enviar conta". Apague o arquivo de
-  teste da pasta depois (pelo `ha-ssh`, com aprovação).
+  conteúdo diferente → `recusar` (409). Pelo navegador: botão "Enviar conta". Depois do teste,
+  apague o arquivo sintético da pasta (pelo `ha-ssh`, com aprovação) **e rode `bills_scan` de novo**
+  para a entrada dele sair do `contas.json`.
 - **Serviço**: `ha_call_service(domain="energy_analytics", service="ler_contas")` → notificação
   persistente "Energy Analytics: contas da EDP".
 - **Hassfest/logs**: procurar aviso do serviço registrado em `async_setup_entry` (ver `decisions.md`).

@@ -91,7 +91,7 @@ CI (`.github/workflows/validate.yml`): só `hacs/action` + `hassfest`. Nenhum ro
 ## Fluxo de uma consulta
 
 ```
-panel.js  hass.callWS("energy_analytics/series", {entities, from, to, source, mode, degree})
+analytics.js  hass.callWS("energy_analytics/series", {entities, from, to, source, degree})
   → websocket.ws_series      valida vol.Schema, aplica teto max_days
   → energy_tree.async_get_tree   prefs AO VIVO do manager de Energia (sem arquivo)
   → series.fetch

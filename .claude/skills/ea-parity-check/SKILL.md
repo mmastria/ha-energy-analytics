@@ -16,7 +16,7 @@ SQL / bind / bucketização, nunca o ajuste.
 ## Quando usar
 
 Depois de qualquer mudança em `series.py`, no SQL, nos `bindparam`, em `energy_tree.py` ou em
-`fit.py`. Não é preciso para mudança só de `panel.js`.
+`fit.py`. Não é preciso para mudança só de `analytics.js`.
 
 ## Passos
 

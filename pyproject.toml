@@ -8,8 +8,9 @@ readme = "README.md"
 # um alvo que não existe. Ver `/ea-env` e a regra 10 do CLAUDE.md.
 requires-python = "==3.14.*"
 
-# Vazio de propósito, igual ao `requirements: []` do manifest.json: a integração roda dentro do HA,
-# com as libs do HA (sqlalchemy, voluptuous). Nada aqui é empacotado nem enviado.
+# Vazio de propósito: a integração roda dentro do HA, com as libs do HA (sqlalchemy, voluptuous).
+# O `requirements` do manifest.json declara só o pypdf (que o HA instala); aqui ele fica apenas no
+# grupo `dev`, para rodar os testes. Nada aqui é empacotado nem enviado.
 dependencies = []
 
 [tool.uv]

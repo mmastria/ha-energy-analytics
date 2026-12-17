@@ -16,7 +16,7 @@ use o SSH para editar `custom_components/` no host.
 | o quê | como |
 |---|---|
 | host (pasta das contas, arquivos) | MCP `ha-ssh` (`/media/EDP`: `AAAA-MM.pdf|xml` + `contas.json`) |
-| API core do HA | MCP `ha-mcp` (`mcp-proxy` → `http://172.24.24.221:9584/…`) |
+| API core do HA | MCP `ha-mcp` (`mcp-proxy` → `http://<ip-do-ha>:9584/…`) |
 | UI / painel | navegador: `http://homeassistant:8123/energy-analytics` |
 | logs | `ha_get_logs(source="error_log"\|"system", search="energy_analytics")` |
 | estado da entry | `ha_get_integration(query="Energy Analytics")` |
@@ -46,15 +46,15 @@ HACS exige). Adicionado ao HACS como **repositório custom**, categoria `integra
 O caminho de uma mudança até a casa:
 
 ```
-edita aqui → checagem estática → git commit → git push origin main
+edita aqui → checagem estática → git commit → push da branch de trabalho → merge → tag (release)
    → ha_manage_hacs(action="download", repository_id="mmastria/ha-energy-analytics")
    → ha_restart(confirm=True)        ← sem isto o Python do HA segue com o código velho
    → /ea-verify
 ```
 
-**Sem release, o HACS acompanha o branch default e a "versão" é o SHA do commit** — hoje
-`installed_version: 1bafb44`. Cortada a primeira tag `vX.Y.Z`, o HACS resolve por tag e
-`pending_update: true` vira o sinal de que há coisa nova para baixar.
+**Sem release, o HACS acompanha o branch default e a "versão" é o SHA do commit.** Com tag `vX.Y.Z`
+o HACS resolve por tag e `pending_update: true` vira o sinal de que há coisa nova para baixar. O
+`installed_version` atual está em `CLAUDE.md` > Estado (última conferência); não se repete aqui.
 
 ⚠️ Atenção ao owner: o remoto é **`mmastria`** (dois `m`). `github.com/mastria/ha-energy-analytics`
 **não existe** (404) — `documentation` e `issue_tracker` do manifest apontando para lá reprovam na
