@@ -14,6 +14,8 @@ const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + new 
 
 const DAY = 864e5;
 const YEAR = 365;
+// Espelho de PLANNER_MAX_DAYS (const.py): manter igual. O Planner NÃO usa o `max_days` das opções.
+const PLANNER_MAX_DAYS = 366;
 const MIN_DATE_FALLBACK = '2024-01-01';
 
 /* ---------- textos das regras (cópia do SPEC do artifact; "SOC meta", nunca "SOC máximo") ---- */
@@ -217,7 +219,7 @@ class EnergyPlannerView extends HTMLElement {
     this.aplicadoEm = null;
     this.D = null;               // payload de planner_data
     this.bills = [];
-    this.meta = {min_date: MIN_DATE_FALLBACK, max_days: null, today: null};
+    this.meta = {min_date: MIN_DATE_FALLBACK, today: null};
     this.from = ''; this.to = '';
     this._seq = 0;               // descarta resposta velha de planner_data
     this._runTimer = null; this._dtTimer = null;
@@ -273,7 +275,7 @@ class EnergyPlannerView extends HTMLElement {
     try {
       const [rules, meta] = await Promise.all([
         this._ws('planner_rules'),
-        this._ws('tree').catch(() => null),   // só para min_date/max_days/today; o Planner não usa a árvore
+        this._ws('tree').catch(() => null),   // só para min_date/today; o Planner não usa a árvore
       ]);
       this._tabela = rules.tabela || [];
       this._spec = Object.fromEntries(this._tabela.map(r => [r.key, r]));
@@ -281,7 +283,7 @@ class EnergyPlannerView extends HTMLElement {
       for (const r of this._tabela) this.A[r.key] = (rules.valores && r.key in rules.valores) ? rules.valores[r.key] : r.default;
       this.V = {...this.A};
       this.aplicadoEm = rules.aplicado_em || null;
-      if (meta) this.meta = {min_date: meta.min_date || MIN_DATE_FALLBACK, max_days: meta.max_days ? Math.floor(meta.max_days) : null, today: meta.today || null};
+      if (meta) this.meta = {min_date: meta.min_date || MIN_DATE_FALLBACK, today: meta.today || null};
     } catch (err) {
       this.$('status').textContent = '';
       this.$('ruleMsg').innerHTML = `<div class="msg bad">Não foi possível ler as regras: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
@@ -428,9 +430,7 @@ class EnergyPlannerView extends HTMLElement {
   _initPeriod() {
     const hoje = this.meta.today || iso(new Date());
     const to = addDays(hoje, -1);                       // ontem = último dia completo
-    let n = YEAR;
-    if (this.meta.max_days && this.meta.max_days < n) n = this.meta.max_days;   // teto da integração
-    let from = addDays(to, -(n - 1));
+    let from = addDays(to, -(YEAR - 1));
     if (from < this.meta.min_date) from = this.meta.min_date;
     this.from = from; this.to = to;
     this.$('from').min = this.$('to').min = this.meta.min_date;
@@ -443,6 +443,10 @@ class EnergyPlannerView extends HTMLElement {
     const f = this.$('from').value, t = this.$('to').value;
     if (!okDate(f) || !okDate(t)) return;               // campo vazio = digitação em andamento
     this.from = f <= t ? f : t; this.to = f <= t ? t : f;
+    if (daysBetween(this.from, this.to) > PLANNER_MAX_DAYS) {   // teto do Planner: puxa o De
+      this.from = addDays(this.to, -(PLANNER_MAX_DAYS - 1));
+      this.$('from').value = this.from;
+    }
     clearTimeout(this._dtTimer);
     this._dtTimer = setTimeout(() => this._loadData(), 250);
   }
