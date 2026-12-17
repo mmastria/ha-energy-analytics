@@ -25,6 +25,9 @@ const STYLE = `
   *{box-sizing:border-box}
   .tabs{display:flex;align-items:flex-end;gap:4px;padding:0 16px;height:48px;flex:0 0 48px;
         background:var(--card);border-bottom:1px solid var(--divider)}
+  #menu{display:none;font-size:20px;padding:12px 10px 9px}
+  :host([narrow]) #menu{display:block}
+  :host([narrow][data-tab=analytics]) #menu{display:none}  /* o Analytics tem o próprio ☰ */
   .tabs button{background:none;border:0;border-bottom:3px solid transparent;color:var(--fg-dim);
         font-family:inherit;font-size:15px;padding:12px 18px 9px;cursor:pointer}
   .tabs button:hover{color:var(--fg)}
@@ -55,6 +58,7 @@ class EnergyAnalyticsPanel extends HTMLElement {
 
   set narrow(v) {
     this._narrow = v;
+    this.toggleAttribute('narrow', !!v);
     for (const el of Object.values(this._views)) el.narrow = v;
   }
   get narrow() { return this._narrow; }
@@ -65,11 +69,16 @@ class EnergyAnalyticsPanel extends HTMLElement {
   connectedCallback() {
     if (this._booted) return;
     this._booted = true;
-    const tabs = TABS.map(([id, label]) =>
+    const menu = '<button type="button" id="menu" title="menu" aria-label="menu">☰</button>';
+    const tabs = menu + TABS.map(([id, label]) =>
       `<button type="button" role="tab" id="tab-${id}" data-tab="${id}" aria-selected="false">${label}</button>`).join('');
     this.shadowRoot.innerHTML =
       `<style>${STYLE}</style><div class="tabs" role="tablist">${tabs}</div><div class="body" id="body"></div>`;
     this.shadowRoot.querySelector('.tabs').addEventListener('click', e => {
+      if (e.target.closest('#menu')) {
+        this.dispatchEvent(new Event('hass-toggle-menu', {bubbles: true, composed: true}));
+        return;
+      }
       const b = e.target.closest('button[data-tab]');
       if (b) this.select(b.dataset.tab);
     });
@@ -89,6 +98,7 @@ class EnergyAnalyticsPanel extends HTMLElement {
 
   select(id) {
     this._tab = id;
+    this.dataset.tab = id;
     this._saveTab(id);
     for (const [t] of TABS) {
       this.shadowRoot.getElementById('tab-' + t).setAttribute('aria-selected', String(t === id));
@@ -130,4 +140,4 @@ class EnergyAnalyticsPanel extends HTMLElement {
   }
 }
 
-customElements.define('energy-analytics-panel', EnergyAnalyticsPanel);
+if (!customElements.get('energy-analytics-panel')) customElements.define('energy-analytics-panel', EnergyAnalyticsPanel);

@@ -24,6 +24,7 @@ from .const import (
     PANEL_TITLE,
     PANEL_URL,
     STATIC_URL,
+    VERSION,
 )
 
 _STATIC_DONE = "static_registered"
@@ -50,7 +51,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         frontend_url_path=PANEL_URL,
         webcomponent_name=PANEL_ELEMENT,
-        module_url=f"{STATIC_URL}/panel.js",
+        module_url=f"{STATIC_URL}/panel.js?v={VERSION}",
         sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
         require_admin=True,

@@ -14,7 +14,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from . import bills_api, planner_data, rules, series, tree as tree_mod
-from .const import BILLS_DIR, CONF_MAX_DAYS, DEFAULT_MAX_DAYS, DOMAIN, MIN_DATE
+from .const import BILLS_DIR, CONF_MAX_DAYS, DEFAULT_MAX_DAYS, DOMAIN, MIN_DATE, PLANNER_MAX_DAYS
 from .energy_tree import async_get_tree
 
 
@@ -89,7 +89,7 @@ async def ws_series(hass: HomeAssistant, connection, msg) -> None:
 })
 @websocket_api.async_response
 async def ws_planner_data(hass: HomeAssistant, connection, msg) -> None:
-    """Dados do Planner (horas, previsao, dias uteis, custo). Mesmo teto de dias do `series`."""
+    """Dados do Planner (horas, previsao, dias uteis, custo). Teto proprio (PLANNER_MAX_DAYS), nao o `max_days` das opcoes."""
     try:
         d_from = dt.date.fromisoformat(msg["from"])
         d_to = dt.date.fromisoformat(msg["to"])
@@ -99,9 +99,9 @@ async def ws_planner_data(hass: HomeAssistant, connection, msg) -> None:
     if d_to < d_from:
         d_from, d_to = d_to, d_from
     ndays = (d_to - d_from).days + 1
-    if ndays > _max_days(hass):
+    if ndays > PLANNER_MAX_DAYS:
         connection.send_error(msg["id"], "invalid_request",
-                              f"intervalo de {ndays} dias excede o limite de {_max_days(hass)}")
+                              f"intervalo de {ndays} dias excede o limite de {PLANNER_MAX_DAYS}")
         return
     try:
         result = await planner_data.fetch(hass, d_from, d_to)

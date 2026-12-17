@@ -812,4 +812,4 @@ class EnergyAnalyticsPanel extends HTMLElement {
   }
 }
 
-customElements.define('energy-analytics-view', EnergyAnalyticsPanel);
+if (!customElements.get('energy-analytics-view')) customElements.define('energy-analytics-view', EnergyAnalyticsPanel);

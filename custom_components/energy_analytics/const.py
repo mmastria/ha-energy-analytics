@@ -8,11 +8,15 @@ PANEL_TITLE = "Energy Analytics"
 PANEL_ICON = "mdi:chart-bell-curve-cumulative"
 PANEL_ELEMENT = "energy-analytics-panel"
 STATIC_URL = "/energy_analytics_static"
+# Versao do manifest.json (cache-busting `?v=` do module_url). Manter igual: tests/test_const.py confere.
+VERSION = "0.4.0"
 
 # Opcoes
 CONF_MAX_DAYS = "max_days"
 DEFAULT_MAX_DAYS = 60
 MAX_DAYS_CEILING = 120
+# Teto proprio do Planner (periodo padrao = 365 dias): independe do `max_days` das opcoes.
+PLANNER_MAX_DAYS = 366
 
 # Piso da janela de datas do painel (antes disso a historia desta casa nao presta).
 MIN_DATE = "2024-01-01"

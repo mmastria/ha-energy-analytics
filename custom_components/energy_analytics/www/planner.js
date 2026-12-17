@@ -9,7 +9,8 @@
  * H1: `set hass` só guarda a referência. Nenhum callWS/render fora dos eventos da própria tela.
  * Não usa ECharts (tabelas bastam).
  */
-import {simulate, BANDS, GROUPS} from './planner_sim.js';
+// Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
+const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + new URL(import.meta.url).search, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -649,9 +650,16 @@ class EnergyPlannerView extends HTMLElement {
     this.$('upload').disabled = true;
     this.$('billStatus').textContent = 'Enviando…';
     const out = []; let gravou = false;
+    // Pré-checagem (o backend valida de novo): só .pdf/.xml e até 10 MB.
+    const validos = [];
+    for (const f of files) {
+      if (!/\.(pdf|xml)$/i.test(f.name)) out.push({ok: false, txt: `${f.name}: só são aceitos arquivos .pdf ou .xml.`});
+      else if (f.size > 10 * 1024 * 1024) out.push({ok: false, txt: `${f.name}: arquivo maior que 10 MB.`});
+      else validos.push(f);
+    }
     try {
       const token = await this._token();
-      for (const f of files) {
+      for (const f of validos) {
         const fd = new FormData();
         fd.append('file', f);
         try {
@@ -712,4 +720,4 @@ class EnergyPlannerView extends HTMLElement {
   }
 }
 
-customElements.define('energy-planner-view', EnergyPlannerView);
+if (!customElements.get('energy-planner-view')) customElements.define('energy-planner-view', EnergyPlannerView);
