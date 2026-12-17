@@ -35,3 +35,15 @@ TBL_STATES_META = "states_meta"
 TBL_STATISTICS = "statistics"
 TBL_STATISTICS_SHORT_TERM = "statistics_short_term"
 TBL_STATISTICS_META = "statistics_meta"
+
+# --- Planner -------------------------------------------------------------------------------
+# Pasta das contas da EDP (AAAA-MM.pdf/.xml + indice contas.json).
+BILLS_DIR = "/media/EDP"
+
+# O sensor da previsao do Solcast mudou de significado: ate 2026-11-24 o `state` gravado no
+# `statistics` era o P10; desde esta data e' o P50 (verificado contra a geracao real).
+SOLCAST_STATE_IS_P50_FROM = "2026-11-25"
+FORECAST_ENTITY = "sensor.solcast_pv_forecast_forecast_tomorrow"
+
+# Circuitos de backup do inversor (hardcode da instancia; nao estao no painel de Energia).
+BACKUP_ENTITIES = ("sensor.djt_pvac_110_energy", "sensor.djt_pvac_220_energy")
