@@ -168,8 +168,8 @@ botão.
     de 2026-11-25 é o P50** (constante datada em `const.py`, verificada contra a geração real);
   - o valor que falta é estimado pela razão P50/P10 por faixa de "P10 / geração de céu limpo do
     mês", calculada sobre os dias que têm os dois (mesma regra do protótipo).
-- **Dia útil**: seg–sex menos feriados — lista fixa de feriados nacionais + municipais de Mogi das
-  Cruzes em `const.py` (instância única).
+- **Dia útil**: seg–sex menos feriados — lista fixa de feriados nacionais + de São Paulo (estado: 09/07; cidade: 25/01; decisão do
+  usuário 2026-12-17: o comportamento da casa segue quem trabalha em SP) — em `holidays.py`.
 - **Custo por dia**, do `contas.json`: preço do kWh consumido e do crédito (com tributos), bandeira
   por kWh, e calibração `fg`/`fx` = kWh da conta ÷ kWh do HA no período da conta. Dias depois da
   última conta: preços da última, `fg = fx = 1`; dias antes da primeira conta: preços da

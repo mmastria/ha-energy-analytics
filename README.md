@@ -326,7 +326,7 @@ Comandos do **Planner** (todos exigem sessão autenticada; os marcados *admin* r
   `"estado"` (só o `state` gravado; o outro valor é estimado pela razão P50/P10) \| `"mediana"` (dia sem
   previsão: mediana do mês). Até 2026-11-24 o `state` do Solcast no `statistics` era o P10; desde
   2026-11-25 é o P50;
-- `util` — por dia, 1 = dia útil (seg–sex menos feriados nacionais e de Mogi das Cruzes);
+- `util` — por dia, 1 = dia útil (seg–sex menos feriados nacionais, do estado e da cidade de São Paulo);
 - `cost` — por dia `[fg, fx, c, i, bc, bi]` (calibração e preços da conta) ou `null` sem contas;
   `fixed` — custo fixo por dia ou `null`; `bills_used` — referências usadas;
   `borrowed_days` — dias que usaram preço emprestado de outra conta;
@@ -355,7 +355,7 @@ custom_components/energy_analytics/
   rules.py          as 16 regras: tabela, validação, Store, aplicação (caminho único de escrita)
   number.py switch.py entity_base.py   entidades de regra (espelham o Store)
   planner_data.py   horas, previsão Solcast, custo por dia (planner_data)
-  holidays.py       dia útil (feriados nacionais + Mogi das Cruzes)
+  holidays.py       dia útil (feriados nacionais + estado/cidade de São Paulo)
   edp_reader.py     leitor das contas (XML NF3e, PDF por pypdf) e contas.json
   bills_api.py      upload (view), serviço ler_contas, confirmação
   services.yaml     o serviço ler_contas

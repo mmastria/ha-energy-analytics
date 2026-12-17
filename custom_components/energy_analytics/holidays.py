@@ -1,4 +1,4 @@
-"""Dia util: seg-sex menos feriados nacionais e de Mogi das Cruzes (instancia unica).
+"""Dia util: seg-sex menos feriados nacionais, do estado e da cidade de Sao Paulo (instancia unica).
 
 Mesma lista do prototipo (`prep.py`): Carnaval so' a terca, como la.
 Funcao pura — sem homeassistant, sem I/O.
@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import datetime as dt
 
-# (mes, dia) fixos: nacionais + 1/09 (Mogi das Cruzes).
+# (mes, dia) fixos: nacionais + 25/01 (cidade de SP) + 09/07 (estado de SP).
 _FIXOS = frozenset({
-    (1, 1), (4, 21), (5, 1), (9, 1), (9, 7), (10, 12), (11, 2), (11, 15), (11, 20), (12, 25),
+    (1, 1), (1, 25), (4, 21), (5, 1), (7, 9), (9, 7), (10, 12), (11, 2), (11, 15), (11, 20), (12, 25),
 })
 
 

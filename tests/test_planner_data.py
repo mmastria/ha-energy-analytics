@@ -105,7 +105,9 @@ class DiaUtil(unittest.TestCase):
         self.assertFalse(hol.dia_util(D(2026, 12, 25)))
         self.assertTrue(hol.dia_util(D(2026, 12, 17)))
         self.assertFalse(hol.dia_util(D(2026, 2, 17)))   # carnaval
-        self.assertFalse(hol.dia_util(D(2026, 9, 1)))    # Mogi das Cruzes
+        self.assertTrue(hol.dia_util(D(2026, 9, 1)))     # terça comum: sem feriado municipal de SP
+        self.assertFalse(hol.dia_util(D(2026, 7, 9)))    # Revolução Constitucionalista (SP)
+        self.assertFalse(hol.dia_util(D(2027, 1, 25)))   # aniversário da cidade de São Paulo
         self.assertFalse(hol.dia_util(D(2026, 4, 3)))    # sexta santa
         self.assertFalse(hol.dia_util(D(2026, 6, 4)))    # corpus christi
         self.assertFalse(hol.dia_util(D(2026, 12, 19)))  # sabado
