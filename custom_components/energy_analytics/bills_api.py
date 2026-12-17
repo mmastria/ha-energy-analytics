@@ -40,18 +40,25 @@ SERVICE_LER_CONTAS = "ler_contas"
 
 # ------------------------------------------------------------------ parte pura
 def decidir_destino(ref: str | None, ext: str, sha_novo: str,
-                    sha_existente: str | None) -> tuple[str, str]:
+                    sha_existente: str | None,
+                    outro_formato: bool | None = None) -> tuple[str, str]:
     """(acao, mensagem): "gravar" | "ignorar" | "recusar". Pura, sem I/O.
 
     `sha_existente` e' o hash do arquivo ja' guardado com a MESMA referencia e extensao (None se
-    nao ha). Conteudo diferente para um mes que ja existe e' RECUSADO: nunca se sobrescreve conta.
+    nao ha). `outro_formato`: ja' existe o OUTRO formato (pdf/xml) do mesmo mes; so' muda o aviso
+    (ler_conta prefere o XML). Conteudo diferente para um mes que ja existe e' RECUSADO: nunca se sobrescreve conta.
     """
     if ext not in EXTENSOES:
         return "recusar", "Só são aceitos arquivos .pdf ou .xml."
     if not ref or not _REF_RE.fullmatch(ref):
         return "recusar", "Conta não reconhecida: referência não encontrada no arquivo."
     if sha_existente is None:
-        return "gravar", f"Conta {ref} ({ext}) gravada."
+        msg = f"Conta {ref} ({ext}) gravada."
+        if outro_formato and ext == "xml":
+            msg += f" Atenção: o XML passa a prevalecer sobre o PDF de {ref}."
+        elif outro_formato and ext == "pdf":
+            msg += " Enviado PDF; o XML existente continua prevalecendo."
+        return "gravar", msg
     if sha_existente == sha_novo:
         return "ignorar", f"Conta {ref} ({ext}) já estava gravada com o mesmo conteúdo."
     return "recusar", (f"O mês {ref} já existe com conteúdo diferente; nada foi sobrescrito. "
@@ -75,6 +82,21 @@ def _remover(caminho: str) -> None:
         pass
 
 
+def _criar_sem_sobrescrever(origem: str, destino: str) -> None:
+    """Cria `destino` so' se nao existir (FileExistsError caso contrario). Hard link; se o
+    sistema de arquivos nao suporta (ex.: SMB/exFAT em /media), copia com open(..., "xb")."""
+    try:
+        os.link(origem, destino)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
+        pass
+    with open(origem, "rb") as src, open(destino, "xb") as dst:
+        for bloco in iter(lambda: src.read(1 << 16), b""):
+            dst.write(bloco)
+
+
 def processar_upload(pasta: str, tmp: str, ext: str) -> dict:
     """Decide o destino do arquivo temporario `tmp` e o move ou apaga. BLOQUEANTE (executor).
 
@@ -86,11 +108,18 @@ def processar_upload(pasta: str, tmp: str, ext: str) -> dict:
         ref = _ler_referencia(tmp, ext) if ext in EXTENSOES else None
         destino = os.path.join(pasta, f"{ref}.{ext}") if ref else None
         sha_novo = edp_reader._sha(tmp)
+        outro = "pdf" if ext == "xml" else "xml"
+        tem_outro = bool(ref) and os.path.exists(os.path.join(pasta, f"{ref}.{outro}"))
         sha_exist = edp_reader._sha(destino) if destino and os.path.exists(destino) else None
-        acao, msg = decidir_destino(ref, ext, sha_novo, sha_exist)
+        acao, msg = decidir_destino(ref, ext, sha_novo, sha_exist, tem_outro)
         if acao == "gravar":
-            os.replace(tmp, destino)
-            tmp = None
+            # os.link nao sobrescreve: se um processo externo criou o destino depois da decisao,
+            # levanta FileExistsError e a decisao e' refeita com o conteudo que de fato esta la'.
+            try:
+                _criar_sem_sobrescrever(tmp, destino)
+            except FileExistsError:
+                sha_exist = edp_reader._sha(destino)
+                acao, msg = decidir_destino(ref, ext, sha_novo, sha_exist, tem_outro)
     finally:
         if tmp:
             _remover(tmp)
@@ -184,17 +213,19 @@ def _view_cls():
     from homeassistant.components.http import HomeAssistantView
 
     class BillsUploadView(HomeAssistantView):
+        def __init__(self, hass) -> None:
+            self._hass = hass
+
         url = "/api/energy_analytics/bills"
         name = "api:energy_analytics:bills"
         requires_auth = True
 
         async def post(self, request: web.Request) -> web.Response:
-            hass = request.app["hass"]
             user = request.get("hass_user")
             if user is None or not user.is_admin:
                 return self.json({"acao": "recusar", "referencia": None,
                                   "mensagem": "Apenas administradores podem enviar contas."}, 403)
-            return await _tratar_upload(hass, request, self)
+            return await _tratar_upload(self._hass, request, self)
 
     return BillsUploadView
 
@@ -251,7 +282,7 @@ async def _tratar_upload(hass: "HomeAssistant", request, view):
 def async_register_view(hass: "HomeAssistant") -> None:
     dom = hass.data.setdefault(const.DOMAIN, {})
     if not dom.get(_VIEW_DONE):  # o router do aiohttp nao aceita a mesma rota duas vezes
-        hass.http.register_view(_view_cls()())
+        hass.http.register_view(_view_cls()(hass))
         dom[_VIEW_DONE] = True
 
 

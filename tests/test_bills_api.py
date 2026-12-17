@@ -46,6 +46,28 @@ class Decidir(unittest.TestCase):
         self.assertEqual(b.decidir_destino("../../etc", "pdf", "a", None)[0], "recusar")
 
 
+class Formatos(unittest.TestCase):
+    def test_xml_passa_a_prevalecer(self):
+        acao, msg = b.decidir_destino("2026-12", "xml", "a", None, outro_formato=True)
+        self.assertEqual(acao, "gravar")
+        self.assertIn("o XML passa a prevalecer sobre o PDF de 2026-12", msg)
+
+    def test_pdf_com_xml_existente(self):
+        acao, msg = b.decidir_destino("2026-12", "pdf", "a", None, outro_formato=True)
+        self.assertEqual(acao, "gravar")
+        self.assertIn("enviado pdf; o xml existente continua prevalecendo", msg.lower())
+
+    def test_sem_outro_formato_sem_aviso(self):
+        self.assertNotIn("prevalec", b.decidir_destino("2026-12", "xml", "a", None)[1])
+
+
+class SemRequestApp(unittest.TestCase):
+    def test_view_nao_le_hass_de_request_app(self):
+        src = open(b.__file__, encoding="utf-8").read()
+        self.assertNotIn('request.app[', src)
+        self.assertIn("self._hass", src)
+
+
 class Upload(unittest.TestCase):
     def setUp(self):
         self.pasta = tempfile.mkdtemp()
@@ -90,6 +112,30 @@ class Upload(unittest.TestCase):
         self.assertIn(ref, r["mensagem"])
         self.assertIn("já existe", r["mensagem"])
         self.assertEqual(open(destino, encoding="utf-8").read(), original)
+        self.assertEqual([f for f in os.listdir(self.pasta) if f.startswith(".upload")], [])
+
+    def test_corrida_destino_criado_entre_decisao_e_gravacao(self):
+        ref = self._ref()
+        destino = os.path.join(self.pasta, f"{ref}.xml")
+        original = decidir = b.decidir_destino
+        chamadas = []
+
+        def com_corrida(*a, **k):
+            r = decidir(*a, **k)
+            if not chamadas:  # processo externo grava logo apos a 1a decisao
+                with open(destino, "w", encoding="utf-8") as f:
+                    f.write("externo")
+            chamadas.append(r[0])
+            return r
+
+        b.decidir_destino = com_corrida
+        self.addCleanup(setattr, b, "decidir_destino", original)
+        r = b.processar_upload(self.pasta, self._tmp(self.xml), "xml")
+        self.assertEqual(chamadas[0], "gravar")
+        self.assertEqual(r["acao"], "recusar")
+        self.assertIn("já existe", r["mensagem"])
+        with open(destino, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "externo")
         self.assertEqual([f for f in os.listdir(self.pasta) if f.startswith(".upload")], [])
 
     def test_arquivo_ilegivel_recusa(self):
