@@ -92,9 +92,25 @@ def _criar_sem_sobrescrever(origem: str, destino: str) -> None:
         raise
     except OSError:
         pass
-    with open(origem, "rb") as src, open(destino, "xb") as dst:
-        for bloco in iter(lambda: src.read(1 << 16), b""):
-            dst.write(bloco)
+    with open(origem, "rb") as src:
+        dst = open(destino, "xb")  # FileExistsError aqui: o arquivo e' de outro, nao se mexe nele
+        try:
+            with dst:
+                for bloco in iter(lambda: src.read(1 << 16), b""):
+                    dst.write(bloco)
+        except BaseException:
+            _remover(destino)  # copia parcial: nao deixar um AAAA-MM.xml truncado na pasta
+            raise
+
+
+def descrever_erro_pasta(err: BaseException) -> str:
+    """Texto pt-BR para o usuario; nunca a mensagem do erro (pode ter caminho/dados), so' a classe
+    quando nao ha' um caso conhecido."""
+    if isinstance(err, FileNotFoundError):
+        return f"a pasta {const.BILLS_DIR} não existe"
+    if isinstance(err, PermissionError):
+        return f"sem permissão para acessar a pasta {const.BILLS_DIR}"
+    return f"falha ao ler as contas ({type(err).__name__})"
 
 
 def processar_upload(pasta: str, tmp: str, ext: str) -> dict:
@@ -188,9 +204,9 @@ async def async_ler_contas(hass: "HomeAssistant") -> dict:
     async with _lock(hass):
         try:
             resultado = await hass.async_add_executor_job(edp_reader.gravar, const.BILLS_DIR)
-        except OSError as err:
+        except Exception as err:  # noqa: BLE001 - qualquer falha vira aviso, sem dados pessoais
             _LOGGER.warning("Leitura das contas falhou: %s", type(err).__name__)
-            _notificar(hass, f"Não foi possível ler a pasta das contas ({type(err).__name__}).")
+            _notificar(hass, f"Não foi possível ler as contas: {descrever_erro_pasta(err)}.")
             raise
     _notificar(hass, texto_notificacao(resultado))
     return resultado
@@ -270,7 +286,9 @@ async def _tratar_upload(hass: "HomeAssistant", request, view):
         tmp = None
     except OSError as err:
         _LOGGER.warning("Upload de conta falhou: %s", type(err).__name__)
-        return _recusa(view, "Não foi possível gravar na pasta das contas.", 500)
+        motivo = (f"A pasta {const.BILLS_DIR} não existe." if isinstance(err, FileNotFoundError)
+                  else "Não foi possível gravar na pasta das contas.")
+        return _recusa(view, motivo, 500)
     finally:
         if fh is not None:
             await hass.async_add_executor_job(fh.close)

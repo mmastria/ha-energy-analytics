@@ -72,8 +72,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     Sem isto, o proximo `async_setup_entry` estoura `ValueError: Overwriting panel`. Os
     arquivos estaticos e os comandos WebSocket ficam: registra-los de novo e' idempotente.
     """
-    frontend.async_remove_panel(hass, PANEL_URL)
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok:  # descarga recusada: a entry segue carregada e o painel tem que continuar la'
+        frontend.async_remove_panel(hass, PANEL_URL)
+    return ok
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:

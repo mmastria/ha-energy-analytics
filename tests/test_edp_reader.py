@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "custom_components", "energy_analytics"))
 import edp_reader as r  # noqa: E402
@@ -118,14 +119,31 @@ class Montar(unittest.TestCase):
         self._xml("2026-11", "2026-10-28", "2026-11-26")
         self.assertIs(r.montar(self.tmp, None)["contas"][0]["confirmada"], False)
 
-    def test_confirmada_preservada_se_arquivo_muda(self):
+    def test_confirmada_nao_herdada_se_arquivo_muda(self):
+        # arquivo trocado na mao: a conferencia do usuario era sobre OUTRO conteudo
         self._xml("2026-11", "2026-10-28", "2026-11-26")
         d1 = r.montar(self.tmp, None)
         d1["contas"][0]["confirmada"] = True
         self._xml("2026-11", "2026-10-28", "2026-11-26", extra="<!-- x -->")
         d2 = r.montar(self.tmp, d1)
         self.assertEqual(d2["lidas_agora"], ["2026-11"])
-        self.assertTrue(d2["contas"][0]["confirmada"])
+        self.assertIs(d2["contas"][0]["confirmada"], False)
+
+    def test_arquivo_ilegivel_nao_aborta_a_varredura(self):
+        self._xml("2026-10", "2026-09-28", "2026-10-28")
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        ruim = os.path.join(self.tmp, "2026-11.xml")
+        orig = r._sha
+
+        def sha(path):
+            if path == ruim:
+                raise PermissionError(13, "negado", path)
+            return orig(path)
+
+        with mock.patch.object(r, "_sha", sha):
+            d = r.montar(self.tmp, None)
+        self.assertEqual([c["referencia"] for c in d["contas"]], ["2026-10"])
+        self.assertEqual(d["falhas"], [{"arquivo": "2026-11", "motivo": "PermissionError"}])
 
     def test_continuidade(self):
         self._xml("2026-10", "2026-09-28", "2026-10-28")

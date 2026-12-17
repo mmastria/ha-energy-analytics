@@ -390,7 +390,7 @@ class EnergyPlannerView extends HTMLElement {
     this._schedule();
   }
 
-  // Aplicar: lista cada mudança de → para e só depois chama planner_apply (todos os valores de uma vez).
+  // Aplicar: lista cada mudança de → para e só depois chama planner_apply (só as chaves alteradas; o backend aceita parcial).
   _openDialog() {
     const keys = this._dirtyKeys();
     if (!keys.length) return;
@@ -407,7 +407,7 @@ class EnergyPlannerView extends HTMLElement {
     this.$('dlgYes').disabled = true;
     this.$('dlgErr').innerHTML = '';
     try {
-      const res = await this._ws('planner_apply', {valores: {...this.V}});
+      const res = await this._ws('planner_apply', {valores: Object.fromEntries(this._dirtyKeys().map(k => [k, this.V[k]]))});
       const vals = res.valores || this.V;
       for (const r of this._tabela) this.A[r.key] = r.key in vals ? vals[r.key] : this.V[r.key];
       this.V = {...this.A};
@@ -597,7 +597,7 @@ class EnergyPlannerView extends HTMLElement {
     if (D.aviso_contas) parts.push(`<div class="msg warn">${esc(D.aviso_contas)}</div>`);
     if ((D.gaps || []).length) {
       const g = D.gaps;
-      parts.push(`<p class="note"><b>Dados faltando</b>: ${g.length} dia(s) com hora sem registro no recorder (contadas como zero): ${g.slice(0, 8).map(dmy).join(', ')}${g.length > 8 ? '…' : ''}.</p>`);
+      parts.push(`<p class="note"><b>Dados faltando</b>: ${g.length} dia(s) com horas ou previsão sem registro (horas contadas como zero; previsão pela mediana do mês): ${g.slice(0, 8).map(dmy).join(', ')}${g.length > 8 ? '…' : ''}.</p>`);
     }
     this.$('notes').innerHTML = parts.join('');
   }

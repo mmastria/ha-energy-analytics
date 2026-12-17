@@ -165,8 +165,8 @@ async def ws_bills_scan(hass: HomeAssistant, connection, msg) -> None:
     """Relê a pasta das contas, regrava o indice e notifica (mesmo que o servico `ler_contas`)."""
     try:
         res = await bills_api.async_ler_contas(hass)
-    except OSError as err:
-        connection.send_error(msg["id"], "bills_unavailable", type(err).__name__)
+    except Exception as err:  # noqa: BLE001 - texto amigavel; nunca a mensagem do erro
+        connection.send_error(msg["id"], "bills_unavailable", bills_api.descrever_erro_pasta(err))
         return
     connection.send_result(msg["id"], {
         "lidas_agora": res.get("lidas_agora", []), "falhas": res.get("falhas", []),

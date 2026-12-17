@@ -6,7 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .entity_base import RuleEntity
-from .rules import RULES, async_aplicar, async_get_rules
+from .rules import RULES, RulesError, async_aplicar, async_get_rules
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
@@ -30,5 +30,9 @@ class RuleNumber(RuleEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         # Mesmo caminho do "Aplicar" do painel: valida, grava, atualiza todas as entidades.
-        # RulesError e' ValueError; o HA a mostra ao usuario como erro do servico.
-        await async_aplicar(self.hass, {self._spec.key: value})
+        # RulesError (ValueError) cru chega ao usuario como "Unknown error": converte.
+        try:
+            await async_aplicar(self.hass, {self._spec.key: value})
+        except RulesError as err:
+            from homeassistant.exceptions import ServiceValidationError
+            raise ServiceValidationError("; ".join(err.erros)) from err

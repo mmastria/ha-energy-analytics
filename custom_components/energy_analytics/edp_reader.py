@@ -247,18 +247,19 @@ def montar(pasta: str, anterior: dict | None = None) -> dict:
     for b in bases:
         ref = b
         caminho = os.path.join(pasta, b)
-        shas = {ext: _sha(f"{caminho}.{ext}") for ext in ("xml", "pdf") if os.path.exists(f"{caminho}.{ext}")}
-        velha = antigas.get(ref)
-        if velha and {k: v["sha256"] for k, v in velha.get("arquivos", {}).items()} == shas:
-            contas.append(velha)
-            continue
-        try:
+        try:  # sha e leitura no mesmo try: arquivo ilegivel (permissao, I/O) nao aborta a varredura
+            shas = {ext: _sha(f"{caminho}.{ext}") for ext in ("xml", "pdf") if os.path.exists(f"{caminho}.{ext}")}
+            velha = antigas.get(ref)
+            if velha and {k: v["sha256"] for k, v in velha.get("arquivos", {}).items()} == shas:
+                contas.append(velha)  # mesmos arquivos: a conta (e a conferencia do usuario) se mantem
+                continue
             c = ler_conta(caminho)
-        except Exception as e:  # arquivo ruim não aborta a varredura; só a classe do erro, sem dados
+        except Exception as e:  # só a classe do erro, sem dados
             falhas.append({"arquivo": b, "motivo": type(e).__name__})
             continue
         if c:
-            c["confirmada"] = bool(velha and velha.get("confirmada"))
+            # Arquivo novo ou trocado: o que o usuario conferiu era outro conteudo.
+            c["confirmada"] = False
             contas.append(c)
             novas.append(ref)
     contas.sort(key=lambda c: c["referencia"])

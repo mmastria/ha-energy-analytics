@@ -363,6 +363,9 @@ def _epoch(day: dt.date, tz) -> float:
 
 def _montar_payload(d_from, n, hours, gaps, fc, util, contas, falhas, erro, ha, dias):
     cost, fixed, borrowed = custo_por_dia(contas, ha, dias)
+    # dias sem registro de horas + dias sem nenhuma previsao gravada (origem "mediana")
+    gap_fc = [d.isoformat() for d, f in zip(dias, fc) if f[2] == "mediana"]
+    gaps = sorted(set(gaps) | set(gap_fc))
     return {
         "d0": d_from.isoformat(), "n": n,
         "h": [[round(x, 3) for x in linha] for linha in hours],
@@ -434,9 +437,7 @@ async def fetch(hass, d_from: dt.date, d_to: dt.date) -> dict:
     def _build():
         # dias sem nenhuma previsao dependem do mes; `previsoes` ja' cobre todos os dias pedidos
         fc = previsoes(stat_rows, attr_rows, solar_dia, dias)
-        gap_fc = [d.isoformat() for d, f in zip(dias, fc) if f[2] == "mediana"]
-        todos_gaps = sorted(set(gaps) | set(gap_fc))
         util = [int(dia_util(d)) for d in dias]
-        return _montar_payload(d_from, n, hours, todos_gaps, fc, util, contas, falhas, erro, ha, dias)
+        return _montar_payload(d_from, n, hours, gaps, fc, util, contas, falhas, erro, ha, dias)
 
     return await hass.async_add_executor_job(_build)

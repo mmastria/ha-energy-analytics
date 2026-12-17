@@ -23,7 +23,9 @@ export function simulate(D,R0){
     for(let h=0;h<24;h++){const v=D.h[i*24+h];const L=Math.max(0,v[0]-v[1]+ei*(v[2]+v[4]-v[3]));casa[i*24+h]=L;Lm[m][h]+=L;Sm[m][h]+=v[2];}}
   const shape={},sr={};
   for(const m in Lm){const tot=Sm[m].reduce((a,b)=>a+b,0);for(let h=0;h<24;h++){Lm[m][h]/=cnt[m];Sm[m][h]/=cnt[m];}
-    shape[m]=Sm[m].map(x=>x*cnt[m]/tot);sr[m]=Sm[m].findIndex(x=>x>=0.2);}
+    // mes sem nenhuma geracao no historico (tot=0): sem forma solar para distribuir a previsao
+    // (shape = 0, previsao nao gera nada) e sem nascer do sol (sr = 0). Com tot>0 nada muda.
+    shape[m]=tot>0?Sm[m].map(x=>x*cnt[m]/tot):new Array(24).fill(0);sr[m]=tot>0?Sm[m].findIndex(x=>x>=0.2):0;}
   const hasCost=!!D.cost;
   const gp=[0,1,2].map(()=>({p:new Array(24).fill(0),n:0}));
   for(let i=0;i<n;i++){const g=gp[GI[month(i)]];g.n++;for(let h=0;h<24;h++)g.p[h]+=D.h[i*24+h][5];}

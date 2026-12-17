@@ -84,3 +84,33 @@ test('SOC mínimo >= SOC meta => invalid, sem NaN nem laço', () => {
   const r2 = simulate(criarDados(), regras({ socMin: 0.97, socMax: 0.95 }));
   assert.equal(r2.invalid, true);
 });
+
+function caminhosNaN(x, caminho = 'r', out = []) {
+  if (typeof x === 'number') { if (Number.isNaN(x)) out.push(caminho); }
+  else if (x && typeof x === 'object') for (const k of Object.keys(x)) caminhosNaN(x[k], `${caminho}.${k}`, out);
+  return out;
+}
+
+// Grupos tarifarios sem nenhum dia na janela (days[g] = 0) dao NaN por divisao 0/0 de proposito
+// (a UI mostra "—"); isso nao e' o caso testado aqui.
+const naoVaziosComNaN = (r) => caminhosNaN(r).filter((p) => {
+  const m = p.match(/^r\.(?:T|auto|rsC|rsB|sunSoc|days)\.(\d)/);
+  return !(m && r.days[Number(m[1])] === 0);
+});
+
+test('mês sem geração solar (tot = 0) não produz NaN nos grupos com dados', () => {
+  const D = criarDados();
+  // 60 dias a partir de 2026-03-01: março (dias 0-30) com sol, abril (dias 31-59) sem nenhuma geração
+  for (let i = 31; i < D.n; i++) for (let h = 0; h < 24; h++) D.h[i * 24 + h][2] = 0;
+  const r = simulate(D, regras());
+  assert.ok(!r.invalid);
+  assert.deepEqual(naoVaziosComNaN(r), []);
+  assert.ok(r.sr[4] === 0 && r.sr[3] > 0, `sr mar=${r.sr[3]} abr=${r.sr[4]}`);
+});
+
+test('todos os meses sem solar também não produzem NaN nos grupos com dados', () => {
+  const D = criarDados();
+  for (const v of D.h) v[2] = 0;
+  const r = simulate(D, regras());
+  assert.deepEqual(naoVaziosComNaN(r), []);
+});

@@ -6,7 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .entity_base import RuleEntity
-from .rules import RULES, async_aplicar, async_get_rules
+from .rules import RULES, RulesError, async_aplicar, async_get_rules
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
@@ -20,7 +20,15 @@ class RuleSwitch(RuleEntity, SwitchEntity):
         return bool(self._valor)
 
     async def async_turn_on(self, **kwargs) -> None:
-        await async_aplicar(self.hass, {self._spec.key: True})
+        await self._aplicar(True)
 
     async def async_turn_off(self, **kwargs) -> None:
-        await async_aplicar(self.hass, {self._spec.key: False})
+        await self._aplicar(False)
+
+    async def _aplicar(self, valor: bool) -> None:
+        # RulesError (ValueError) cru chega ao usuario como "Unknown error": converte.
+        try:
+            await async_aplicar(self.hass, {self._spec.key: valor})
+        except RulesError as err:
+            from homeassistant.exceptions import ServiceValidationError
+            raise ServiceValidationError("; ".join(err.erros)) from err

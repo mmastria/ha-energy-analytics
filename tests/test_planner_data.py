@@ -233,5 +233,80 @@ class AvisoEContas(unittest.TestCase):
         self.assertIsNone(cost)
 
 
+import edp_reader  # noqa: E402
+
+FIX_XML = os.path.join(os.path.dirname(__file__), "fixtures", "nf3e_sintetica.xml")
+
+
+class ContratoLeitorPlanner(unittest.TestCase):
+    """edp_reader.gravar -> planner_data.ler_contas -> custo_por_dia: renomear um campo quebra aqui."""
+
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.pasta, True)
+        shutil.copy(FIX_XML, os.path.join(self.pasta, "2026-11.xml"))
+        edp_reader.gravar(self.pasta)
+
+    def test_conta_sintetica_chega_ao_custo(self):
+        contas, falhas, erro = pd.ler_contas(self.pasta)
+        self.assertIsNone(erro)
+        self.assertEqual(falhas, [])
+        self.assertEqual([c["referencia"] for c in contas], ["2026-11"])
+        dias = [D(2026, 11, 10), D(2026, 11, 20)]
+        cost, fixed, borrowed = pd.custo_por_dia(contas, {}, dias)
+        self.assertIsNotNone(cost)
+        self.assertEqual(borrowed, 0)
+        self.assertEqual(len(cost), 2)
+        fg, fx, c, i, bc, bi = cost[0]
+        self.assertEqual((fg, fx), (1.0, 1.0))           # sem HA cobrindo o periodo: fator neutro
+        self.assertAlmostEqual(c, 0.42655 + 0.60267, places=4)   # TE + TUSD com tributos
+        self.assertAlmostEqual(i, 0.42654 + 0.37543, places=4)   # creditos TE + TUSD (positivos)
+        self.assertEqual((bc, bi), (0.0, 0.0))
+        # fixo = total - energia (consumo 489.91 + injecao -267.85 com sinal) = 20.00 (CIP) em 29 dias
+        self.assertAlmostEqual(fixed, 2 * 20.0 / 29, places=2)
+
+    def test_creditos_chegam_negativos_em_valores(self):
+        contas, _, _ = pd.ler_contas(self.pasta)
+        v = contas[0]["valores"]
+        self.assertLess(v["injecao"], 0)
+        self.assertGreater(v["consumo"], 0)
+        self.assertGreater(contas[0]["tarifas"]["credito_te_com_tributos"], 0)
+
+
+class MontarPayload(unittest.TestCase):
+    CHAVES = {"d0", "n", "h", "fc", "util", "cost", "fixed", "bills_used", "borrowed_days",
+              "gaps", "aviso_contas"}
+
+    def _args(self, contas, erro=None):
+        d0, n = D(2026, 11, 10), 3
+        dias = [d0 + dt.timedelta(k) for k in range(n)]
+        hours = [[0.123456, 0, 0, 0, 0, 0] for _ in range(24 * n)]
+        fc = [[1.0, 2.0, "attrs"], [0.5, 1.0, "mediana"], [1.0, 2.0, "estado"]]
+        return d0, n, hours, ["2026-11-10"], fc, [1, 0, 1], contas, [], erro, {}, dias
+
+    def test_chaves_forma_e_gaps_com_mediana(self):
+        p = pd._montar_payload(*self._args([_conta("2026-11", "2026-10-28", "2026-11-26")]))
+        self.assertEqual(set(p), self.CHAVES)
+        self.assertEqual(p["d0"], "2026-11-10")
+        self.assertEqual(p["n"], 3)
+        self.assertEqual(len(p["h"]), 24 * 3)
+        self.assertTrue(all(len(l) == 6 for l in p["h"]))
+        self.assertEqual(p["h"][0][0], 0.123)                # arredondado a 3 casas
+        self.assertEqual(p["gaps"], ["2026-11-10", "2026-11-11"])   # horas + dia "mediana", ordenado
+        self.assertEqual(len(p["cost"]), 3)
+        self.assertEqual(p["bills_used"], ["2026-11"])
+        self.assertEqual(p["borrowed_days"], 0)
+        self.assertIsNone(p["aviso_contas"])
+        json.dumps(p)                                        # serializavel para o WS
+
+    def test_sem_contas(self):
+        p = pd._montar_payload(*self._args([], erro="ausente"))
+        self.assertEqual(set(p), self.CHAVES)
+        self.assertIsNone(p["cost"])
+        self.assertIsNone(p["fixed"])
+        self.assertEqual(p["bills_used"], [])
+        self.assertIn("ausente", p["aviso_contas"])
+
+
 if __name__ == "__main__":
     unittest.main()

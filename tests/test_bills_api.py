@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "custom_components", "energy_analytics"))
 import bills_api as b  # noqa: E402
@@ -178,6 +179,70 @@ class Confirmar(unittest.TestCase):
             f.write("{nao json")
         self.assertFalse(b.confirmar(self.pasta, "2026-01"))
         self.assertEqual(open(os.path.join(self.pasta, "contas.json")).read(), "{nao json")
+
+
+class CriarSemSobrescrever(unittest.TestCase):
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.pasta, True)
+        self.origem = os.path.join(self.pasta, "origem")
+        with open(self.origem, "wb") as f:
+            f.write(b"x" * 200000)
+        self.destino = os.path.join(self.pasta, "2026-12.xml")
+
+    def test_fallback_remove_parcial_se_a_copia_falha(self):
+        # sem hard link (SMB/exFAT) e a escrita falha depois do arquivo criado
+        class Falha:
+            def __init__(self, fh):
+                self.fh = fh
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self.fh.close()
+
+            def write(self, b):
+                self.fh.write(b[:10])
+                raise OSError(28, "disco cheio")
+
+        real_open = open
+
+        def fake_open(path, mode="r", *a, **k):
+            fh = real_open(path, mode, *a, **k)
+            return Falha(fh) if mode == "xb" else fh
+
+        with mock.patch.object(b.os, "link", side_effect=OSError(1, "sem suporte")), \
+                mock.patch("builtins.open", fake_open):
+            with self.assertRaises(OSError):
+                b._criar_sem_sobrescrever(self.origem, self.destino)
+        self.assertFalse(os.path.exists(self.destino))
+
+    def test_fallback_nao_apaga_arquivo_alheio(self):
+        with open(self.destino, "wb") as f:
+            f.write(b"alheio")
+        with mock.patch.object(b.os, "link", side_effect=OSError(1, "sem suporte")):
+            with self.assertRaises(FileExistsError):
+                b._criar_sem_sobrescrever(self.origem, self.destino)
+        with open(self.destino, "rb") as f:
+            self.assertEqual(f.read(), b"alheio")
+
+
+class MensagemErro(unittest.TestCase):
+    def test_pasta_inexistente(self):
+        m = b.descrever_erro_pasta(FileNotFoundError(2, "No such file"))
+        self.assertIn("/media/EDP não existe", m)
+        self.assertNotIn("FileNotFoundError", m)
+
+    def test_permissao(self):
+        m = b.descrever_erro_pasta(PermissionError(13, "x"))
+        self.assertIn("permissão", m)
+        self.assertNotIn("PermissionError", m)
+
+    def test_generico_so_classe(self):
+        m = b.descrever_erro_pasta(ValueError("segredo do arquivo"))
+        self.assertIn("ValueError", m)
+        self.assertNotIn("segredo", m)
 
 
 class Notificacao(unittest.TestCase):
