@@ -14,7 +14,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from . import bills_api, rules, websocket
+from . import bills_api, control, rules, websocket
 from .const import (
     CONF_MAX_DAYS,
     DEFAULT_MAX_DAYS,
@@ -28,7 +28,7 @@ from .const import (
 )
 
 _STATIC_DONE = "static_registered"
-PLATFORMS = ["number", "switch"]
+PLATFORMS = ["number", "sensor", "switch"]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -59,7 +59,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
 
     # Carrega o store das regras antes das plataformas: todas leem o mesmo objeto, ja' carregado.
-    await rules.async_get_rules(hass)
+    store = await rules.async_get_rules(hass)
+    await control.async_setup_control(hass, entry, store)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))

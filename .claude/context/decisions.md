@@ -130,3 +130,17 @@ O HA roda 3.14.10; o uv só baixa até 3.14.7 para macOS (arm64), então o `.ven
 (`.python-version`). Aceito: é a mesma série 3.14 e a integração não usa nada que mude entre patches.
 Quando o uv oferecer o patch do HA, o `/ea-env` recria o `.venv` nele.
 
+## Controle da bateria pelo Planner — 2026-12-17 (versão 0.6.0)
+
+O usuário autorizou ligar as regras do painel às automações da bateria (antes era "projeto separado").
+Escolha: **idêntico ao simulador**. `control_calc.py` é o porte puro de `Sd` e `floorAt` do `planner_sim.js`
+(testado em `tests/test_control_calc.py`); `control.py` o roda em tempo real (perfil de consumo e nascer do
+sol do histórico de 365 dias, recalculado às 03:40; previsão P10/P50 dos sensores Solcast de hoje e de
+amanhã; recalcula a cada hora cheia, ao mudar a previsão e ao mudar uma regra).
+Publica `sensor.planner_piso_soc` (% , arredondado para cima em 0,1) e `sensor.planner_fase_descarga`
+(`dia` | `noite` | `sem_dados`). A integração **não escreve no inversor**: quem aplica é a automação
+"Planner / Aplica Controle da Bateria" (criada por ha-mcp), que coloca o piso em
+`number.inverter_backup_power_soc` e a potência máxima do Planner em `number.inverter_maximum_discharging_power`.
+Consequência assumida: o simulador só libera a descarga tarde da noite (≈22 h–6 h), não na ponta 18–21 h.
+Sem previsão ou sem perfil, o piso é o SOC meta (não descarrega).
+
