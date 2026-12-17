@@ -13,7 +13,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from . import websocket
+from . import rules, websocket
 from .const import (
     CONF_MAX_DAYS,
     DEFAULT_MAX_DAYS,
@@ -54,6 +54,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         embed_iframe=False,
     )
 
+    # Carrega o store das regras antes das plataformas: todas leem o mesmo objeto, ja' carregado.
+    await rules.async_get_rules(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))

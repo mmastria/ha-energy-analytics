@@ -1,4 +1,5 @@
 """Testes das regras do Planner (parte pura: tabela, validacao). Sem homeassistant."""
+import asyncio
 import os
 import re
 import unicodedata
@@ -64,6 +65,36 @@ class TestRules(unittest.TestCase):
         self.assertTrue(rules.validar({"soc_meta": "95"}))
         self.assertTrue(rules.validar({"soc_meta": True}))
         self.assertTrue(rules.validar({"correcao_geracao_real": 1}))
+
+
+class TestGetRules(unittest.IsolatedAsyncioTestCase):
+    async def test_concorrente_mesmo_store_carrega_uma_vez(self):
+        chamadas = []
+
+        class Fake:
+            def __init__(self, hass):
+                self.valores = rules.defaults()
+                self.aplicado_em = None
+                self._lock = asyncio.Lock()
+                self._loaded = False
+
+            async def async_load(self):
+                chamadas.append(1)
+                await asyncio.sleep(0.01)
+
+            async_ensure_loaded = rules.RulesStore.async_ensure_loaded
+
+        original = rules.RulesStore
+        rules.RulesStore = Fake
+        try:
+            class H:
+                data = {}
+            a, b, c = await asyncio.gather(*(rules.async_get_rules(H) for _ in range(3)))
+        finally:
+            rules.RulesStore = original
+        self.assertIs(a, b)
+        self.assertIs(b, c)
+        self.assertEqual(len(chamadas), 1)
 
 
 if __name__ == "__main__":

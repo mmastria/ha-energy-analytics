@@ -6,6 +6,7 @@ O store e' a unica fonte dos valores; as entidades number/switch so' o espelham.
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 STORE_KEY = "energy_analytics.planner"
 STORE_VERSION = 1
 SIGNAL_UPDATED = "energy_analytics_planner_updated"
+_DOMAIN = "energy_analytics"  # = const.DOMAIN (sem import relativo: o modulo roda nos testes)
 _HASS_KEY = "planner_rules"  # em hass.data["energy_analytics"]
 ERRO_MIN_META = "SOC mínimo precisa ficar abaixo do SOC meta"
 
@@ -119,6 +121,15 @@ class RulesStore:
         self._store = Store(hass, STORE_VERSION, STORE_KEY)
         self.valores: dict[str, float | bool] = defaults()
         self.aplicado_em: str | None = None
+        self._lock = asyncio.Lock()
+        self._loaded = False
+
+    async def async_ensure_loaded(self) -> None:
+        """Carrega do disco uma unica vez, mesmo com chamadas concorrentes."""
+        async with self._lock:
+            if not self._loaded:
+                await self.async_load()
+                self._loaded = True
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -137,15 +148,14 @@ class RulesStore:
 
 
 async def async_get_rules(hass: "HomeAssistant") -> RulesStore:
-    """Store unico por instancia do HA, carregado na primeira chamada."""
-    from .const import DOMAIN
-
-    dom = hass.data.setdefault(DOMAIN, {})
+    """Store unico por instancia do HA. Registrado em hass.data ANTES de qualquer await (sem
+    corrida entre plataformas) e carregado uma so' vez. Sobrevive ao reload da entry: esta em
+    memoria e e' gravado a cada aplicacao, entao nunca fica obsoleto."""
+    dom = hass.data.setdefault(_DOMAIN, {})
     store = dom.get(_HASS_KEY)
     if store is None:
-        store = RulesStore(hass)
-        await store.async_load()
-        dom[_HASS_KEY] = store
+        store = dom[_HASS_KEY] = RulesStore(hass)
+    await store.async_ensure_loaded()
     return store
 
 
