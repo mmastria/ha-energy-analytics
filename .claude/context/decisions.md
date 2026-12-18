@@ -144,3 +144,13 @@ Publica `sensor.planner_piso_soc` (% , arredondado para cima em 0,1) e `sensor.p
 Consequência assumida: o simulador só libera a descarga tarde da noite (≈22 h–6 h), não na ponta 18–21 h.
 Sem previsão ou sem perfil, o piso é o SOC meta (não descarrega).
 
+
+## Automações da bateria passam a seguir o Planner — 2026-12-17
+
+Autorizado pelo usuário ("pode ajustar todas as automações necessárias e criar/excluir"). Backup do estado anterior: `.git/backup_bateria_2026-12-17.json` (restaurar com `ha_config_set_automation`).
+
+- **1745447918412 "Ajusta Descarga pelo Consumo"** (alterada): gatilhos extras em `sensor.planner_piso_soc`/`sensor.planner_fase_descarga` e no start do HA; `number.inverter_backup_power_soc` = piso do Planner sempre; potência máxima de descarga = min(alvo, `number.planner_potencia_maxima`×1000) só na fase noite com SOC > piso, senão 0. Saíram: reserva 30 %, corte `forecast_min`, janelas 19h/08h.
+- **1745347845684 "Ajusta Carga pelo Consumo"** (alterada): SOC máximo = `number.planner_soc_meta`; teto de potência = `number.planner_potencia_maxima`×1000.
+- **1744157906611 e 1731721485610 "Para Descarga por Previsão"** (removidas): previsão fraca já eleva Sd e, portanto, o piso.
+- Helpers removidos: `forecast_min`, `batteries_reservation`, `batteries_backup_power_soc_max` (também tirados do dashboard areas e da modificação "Batteries" do Device Tools). Mantidos: `batteries_inject`, `batteries_set_manual` (chaves mestras), `inverter_target_discharging_delta`, "Desliga Injeção" e `script.batteries_reseta_configuracao`.
+- Verificado em 2026-12-17 23:10: piso 95 → 78,3 % após 23h, `backup_power_soc` seguiu o piso, descarga máxima 0 W com SOC 49 % < piso (comportamento esperado: só descarrega quando o piso cai abaixo do SOC).
