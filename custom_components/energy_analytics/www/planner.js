@@ -169,7 +169,6 @@ const TEMPLATE = `
     <button type="button" id="nextDay" class="sec" title="seguinte" aria-label="seguinte">▶</button>
     <span class="seg" role="group" aria-label="agrupamento" id="modos">${MODOS.map(([k, t]) => `<button type="button" data-modo="${k}" aria-pressed="${k === 'dia'}">${t}</button>`).join('')}</span>
     <button type="button" id="todayBtn" class="sec">Hoje</button>
-    <button type="button" id="reload" class="sec">Atualizar</button>
     <span class="status" id="todayInfo" role="status"></span>
   </div>
   <div id="todayMsg"></div>
@@ -338,7 +337,6 @@ class EnergyPlannerView extends HTMLElement {
     this.$('upload').addEventListener('click', () => this.$('file').click());
     this.$('file').addEventListener('change', () => this._upload());
     this.$('scan').addEventListener('click', () => this._scan());
-    this.$('reload').addEventListener('click', () => this._loadDay());
     this.$('todayBtn').addEventListener('click', () => this._setDay(null));
     this.$('prevDay').addEventListener('click', () => this._stepDay(-1));
     this.$('nextDay').addEventListener('click', () => this._stepDay(1));

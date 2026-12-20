@@ -63,8 +63,8 @@ tentar instalar noutra instância.
 
 Aba padrão: o que aconteceu num **dia, mês ou ano**, ao lado do estimado.
 
-- Botões **Dia / Mês / Ano**, ◀ ▶ (andam na unidade escolhida), seletor da data, **Hoje** e
-  **Atualizar**. O dia e o mês correntes se atualizam a cada 5 min.
+- Botões **Dia / Mês / Ano**, ◀ ▶ (andam na unidade escolhida), seletor da data e **Hoje**.
+  O dia e o mês correntes se atualizam a cada 5 min.
 - **Tabela** por faixa horária (**a**–**g** e total): grid, casa, solar, injetado, SOC, autonomia.
   Cada célula traz o **real** e, entre parênteses, o **estimado** para os mesmos dias: a média por dia
   da tabela Estatística no grupo do mês de cada dia. No dia, kWh do dia; no mês e no ano, a **média
