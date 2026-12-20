@@ -12,7 +12,7 @@ diários de 24 h** das entidades do painel de Energia (5 fontes + 28 devices), l
 Serve para comparar o **formato** do dia (quando a casa consome), não o total do mês. Totais por
 dia/mês/ano são do painel de Energia oficial do HA.
 
-O painel tem **três abas**: **Acompanhamento** (1ª, padrão: um dia real x média estimada), **Planner**
+O painel tem **três abas**: **Acompanhamento** (1ª, padrão: dia/mês/ano real x estimado, tabela e gráfico de SOC), **Planner**
 e **Analytics** (o painel original). As duas primeiras são o mesmo elemento (`planner.js`). O Planner
 simula **no navegador** as regras de carga/descarga da bateria sobre os dados horários reais, expõe
 as regras como **16 entidades** `number`/`switch` e lê as **contas da EDP** de `/media/EDP`
@@ -121,7 +121,7 @@ custom_components/energy_analytics/    a integração (19 .py + services.yaml + 
   www/analytics.js      o painel original, movido sem mudança de lógica (invariantes 7b–11, H1)
   www/planner.js        abas Acompanhamento e Planner (tabelas, regras, contas, upload)
   www/planner_sim.js    porte do sim.js do protótipo (paridade numérica)
-  www/planner_day.js    resumo do dia real por faixa (tabela Acompanhamento)
+  www/planner_day.js    resumo por faixa (dia/mês/ano) e curvas de SOC (Acompanhamento)
   www/echarts.esm.min.js   ECharts 5.6.1 ESM vendorizado (~1 MB, sem CDN; só o Analytics usa)
 tests/                 test_*.py (unittest, sem HA) + js/sim.test.mjs (node --test) + fixtures sintéticas
 hacs.json  pyproject.toml  README.md  .github/workflows/validate.yml

@@ -28,7 +28,7 @@ def async_register(hass: HomeAssistant) -> None:
     """Registra os comandos. Re-registrar sobrescreve o handler — seguro no reload."""
     websocket_api.async_register_command(hass, ws_tree)
     websocket_api.async_register_command(hass, ws_series)
-    for cmd in (ws_planner_data, ws_planner_day, ws_planner_rules, ws_planner_apply,
+    for cmd in (ws_planner_data, ws_planner_days, ws_planner_rules, ws_planner_apply,
                 ws_bills, ws_bills_scan, ws_bill_confirm):
         websocket_api.async_register_command(hass, cmd)
 
@@ -115,19 +115,24 @@ async def ws_planner_data(hass: HomeAssistant, connection, msg) -> None:
 
 
 @websocket_api.websocket_command({
-    vol.Required("type"): f"{DOMAIN}/planner_day",
-    vol.Optional("date"): str,
+    vol.Required("type"): f"{DOMAIN}/planner_days",
+    vol.Optional("from"): str,
+    vol.Optional("to"): str,
 })
 @websocket_api.async_response
-async def ws_planner_day(hass: HomeAssistant, connection, msg) -> None:
-    """Um dia como aconteceu (default hoje), em slots de 30 min (aba Acompanhamento)."""
+async def ws_planner_days(hass: HomeAssistant, connection, msg) -> None:
+    """Dias como aconteceram, em slots de 30 min (aba Acompanhamento: dia, mes ou ano)."""
     try:
-        dia = dt.date.fromisoformat(msg["date"]) if msg.get("date") else None
+        d_from = dt.date.fromisoformat(msg["from"]) if msg.get("from") else None
+        d_to = dt.date.fromisoformat(msg["to"]) if msg.get("to") else d_from
     except ValueError:
         connection.send_error(msg["id"], "invalid_date", "data invalida (YYYY-MM-DD)")
         return
+    if d_from and (d_to < d_from or (d_to - d_from).days > 366):
+        connection.send_error(msg["id"], "invalid_range", "periodo invalido (maximo de um ano)")
+        return
     try:
-        result = await planner_data.fetch_dia(hass, dia)
+        result = await planner_data.fetch_dias(hass, d_from, d_to)
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "energy_not_configured", str(err))
         return

@@ -1,5 +1,5 @@
-// Resumo do dia REAL por faixa horária, a partir do payload de planner_day:
-// {date, ate_min, slots: [48 x (null | [rede, injetado, solar, carga, descarga, soc|null])]}.
+// Resumo do que aconteceu, por faixa horária, e curvas de SOC, a partir de um dia de planner_days:
+// {date, ate_min, soc?, slots: [48 x (null | [rede, injetado, solar, carga, descarga, soc|null])]}.
 // Slots de 30 min: toda fronteira de faixa (16:30, 17:30, ...) cai numa fronteira de slot.
 // BANDS e GROUPS vêm de planner_sim.js por parâmetro (um import estático perderia o ?v= do cache).
 
@@ -9,17 +9,19 @@ export function grupoDaData(iso, GROUPS) {
 }
 
 function somar(slots, ini, fim, ateMin, etaInv) {
-  if (ateMin <= ini * 30) return {estado: 'futuro', g: null, casa: null, s: null, x: null, soc: null};
-  const r = {estado: ateMin >= fim * 30 ? 'completo' : 'parcial', g: 0, casa: 0, s: 0, x: 0, soc: null};
+  if (ateMin <= ini * 30) return {estado: 'futuro', g: null, casa: null, s: null, x: null, soc: null, k: 0};
+  const r = {estado: ateMin >= fim * 30 ? 'completo' : 'parcial', g: 0, casa: 0, s: 0, x: 0, soc: null, k: 0, nSoc: 0};
   let soma = 0, n = 0;
   for (let k = ini; k < fim; k++) {
     if (!slots[k]) continue;
     const [g, x, s, c, b, soc] = slots[k];
+    r.k++;
     r.g += g; r.x += x; r.s += s;
     r.casa += Math.max(0, g - x + etaInv * (s + b - c));   // mesma conta da casa no simulate()
     if (soc !== null) { soma += soc; n++; }
   }
   if (n) r.soc = soma / n;
+  r.nSoc = n;
   return r;
 }
 
@@ -38,4 +40,143 @@ export function celula(classe, real, plano, fmt) {
 
 export function meiasHorasSemDado(dia) {
   return dia.slots.slice(0, Math.floor(dia.ate_min / 30)).filter(s => !s).length;
+}
+
+/* ---------- períodos: dia, mês e ano (datas ISO, contas em UTC) ---------- */
+
+export const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+const isoDe = (a, m, d) => new Date(Date.UTC(a, m, d)).toISOString().slice(0, 10);
+const partes = iso => [Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))];
+const diasNoMes = (a, m) => new Date(Date.UTC(a, m + 1, 0)).getUTCDate();
+
+export function intervalo(modo, ancora, hoje, minData) {
+  const [a, m, d] = partes(ancora);
+  let ini = ancora, fim = ancora, rotulo = `${ancora.slice(8, 10)}/${ancora.slice(5, 7)}/${a}`;
+  if (modo === 'mes') { ini = isoDe(a, m, 1); fim = isoDe(a, m + 1, 0); rotulo = `${MESES[m]}/${a}`; }
+  if (modo === 'ano') { ini = isoDe(a, 0, 1); fim = isoDe(a, 11, 31); rotulo = String(a); }
+  return {ini: ini < minData ? minData : ini, fim: fim > hoje ? hoje : fim, rotulo};
+}
+
+export function passo(modo, ancora, n) {
+  const [a, m, d] = partes(ancora);
+  if (modo === 'dia') return isoDe(a, m, d + n);
+  const alvo = new Date(Date.UTC(modo === 'mes' ? a : a + n, modo === 'mes' ? m + n : m, 1));
+  const ano = alvo.getUTCFullYear(), mes = alvo.getUTCMonth();
+  return isoDe(ano, mes, Math.min(d, diasNoMes(ano, mes)));
+}
+
+const media = v => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
+
+// Real = soma dos dias (SOC e autonomia: média). Estimado = soma, sobre OS MESMOS dias, da média
+// por dia do grupo do mês de cada um (SOC e autonomia: média). Faixa que nenhum dia alcançou
+// ainda (futura) mostra o estimado de todos os dias pedidos.
+// plano = {faixa(gi, bi) -> {g,casa,s,x,soc,auto} | null, socDia(gi) -> % | NaN}
+export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal) {
+  const itens = dias.map(d => ({gi: grupoDaData(d.date, GROUPS), r: resumoDoDia(d, etaInv, BANDS)}));
+  const com = itens.filter(i => i.r.total.k > 0);
+  const CAMPOS = ['g', 'casa', 's', 'x'];
+
+  const juntar = (lista, pega, planoDe) => {
+    const tem = lista.filter(i => pega(i).k > 0);
+    const real = {soc: null, auto: NaN}, est = {};
+    for (const c of CAMPOS) {
+      real[c] = tem.length ? tem.reduce((a, i) => a + pega(i)[c], 0) : null;
+      const base = tem.length ? tem : lista;
+      est[c] = base.length ? base.reduce((a, i) => a + (planoDe(i.gi)?.[c] ?? NaN), 0) : NaN;
+    }
+    const comSoc = tem.filter(i => pega(i).soc !== null);
+    const soma = comSoc.reduce((a, i) => a + pega(i).soc * pega(i).nSoc, 0);
+    const n = comSoc.reduce((a, i) => a + pega(i).nSoc, 0);
+    real.soc = n ? soma / n : null;
+    const base = comSoc.length ? comSoc : (tem.length ? tem : lista);
+    est.soc = media(base.map(i => planoDe(i.gi)?.soc ?? NaN)) ?? NaN;
+    return {tem, comSoc, base, real, plano: est};
+  };
+
+  const estadoDe = (lista, pega) => {
+    const estados = lista.map(i => pega(i).estado);
+    if (estados.includes('parcial')) return 'parcial';
+    return estados.length && estados.every(e => e === 'futuro') ? 'futuro' : 'completo';
+  };
+
+  const faixas = BANDS.map((_, bi) => {
+    const pega = i => i.r.faixas[bi];
+    const f = juntar(itens, pega, gi => plano.faixa(gi, bi));
+    f.plano.auto = media(f.base.map(i => plano.faixa(i.gi, bi)?.auto ?? NaN)) ?? NaN;
+    f.real.auto = media(f.comSoc.map(i => autoReal(i.gi, bi, pega(i).soc))) ?? NaN;
+    return {estado: estadoDe(itens, pega), real: f.real, plano: f.plano};
+  });
+
+  const planoTotal = gi => {
+    const t = {soc: plano.socDia(gi)};
+    for (const c of CAMPOS) t[c] = BANDS.reduce((a, _, bi) => a + (plano.faixa(gi, bi)?.[c] ?? NaN), 0);
+    return t;
+  };
+  const tot = juntar(itens, i => i.r.total, planoTotal);
+  return {
+    faixas,
+    total: {estado: estadoDe(itens, i => i.r.total), real: tot.real, plano: tot.plano},
+    grupos: [...new Set((com.length ? com : itens).map(i => i.gi))].sort(),
+    diasComDado: com.length,
+    diasComSoc: com.filter(i => i.r.total.soc !== null).length,
+  };
+}
+
+/* ---------- curvas de SOC ---------- */
+
+// curvas = {socHora[gi][25], socDia(gi)} do estimado. Dia: pontos [minuto, %]; mês/ano: um valor
+// por dia/mês do período INTEIRO (o estimado existe sempre; o real só onde houve medição).
+export function seriesSoc(modo, ancora, dias, curvas, GROUPS) {
+  const [a, m] = partes(ancora);
+  const num = v => (Number.isFinite(v) ? v : null);
+  if (modo === 'dia') {
+    const c = curvas && curvas.socHora[grupoDaData(ancora, GROUPS)];
+    return {estimado: c ? c.map((v, h) => [h * 60, num(v)]) : [], real: (dias[0] && dias[0].soc) || []};
+  }
+  const socDoDia = d => {
+    const v = d.slots.filter(s => s && s[5] !== null).map(s => s[5]);
+    return media(v);
+  };
+  const porDia = new Map(dias.map(d => [d.date, socDoDia(d)]));
+  const est = iso => (curvas ? num(curvas.socDia(grupoDaData(iso, GROUPS))) : null);
+  if (modo === 'mes') {
+    const datas = Array.from({length: diasNoMes(a, m)}, (_, k) => isoDe(a, m, k + 1));
+    return {categorias: datas.map(x => x.slice(8, 10)), estimado: datas.map(est), real: datas.map(x => porDia.get(x) ?? null)};
+  }
+  const meses = Array.from({length: 12}, (_, k) => isoDe(a, k, 1).slice(0, 7));
+  return {
+    categorias: MESES.map(n => n.slice(0, 3)),
+    estimado: meses.map(x => est(x + '-01')),
+    real: meses.map(x => media([...porDia].filter(([d, v]) => d.startsWith(x) && v !== null).map(([, v]) => v))),
+  };
+}
+
+// Valor de uma curva [[x, y]] no ponto x (interpolação linear); null fora dela ou num buraco > maxVao.
+export function valorEm(pontos, x, maxVao = Infinity) {
+  for (let i = 0; i < pontos.length; i++) {
+    const [x1, y1] = pontos[i];
+    if (x1 === x) return y1;
+    if (x1 > x) {
+      if (!i) return null;
+      const [x0, y0] = pontos[i - 1];
+      if (x1 - x0 > maxVao || y0 === null || y1 === null) return null;
+      return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+    }
+  }
+  return null;
+}
+
+// Média móvel centrada (só para desenhar): o SOC anda de 1 em 1 % e faz degraus. A janela encolhe
+// junto às pontas e aos buracos, para não puxar a linha para um lado.
+export function suavizar(pontos, meiaJanela) {
+  const perto = (i, j) => pontos[j] && pontos[j][1] !== null && Math.abs(pontos[j][0] - pontos[i][0]) <= meiaJanela;
+  return pontos.map(([x, y], i) => {
+    if (y === null) return [x, y];
+    let n = 0;
+    while (perto(i, i - n - 1) && perto(i, i + n + 1)) n++;
+    let soma = 0;
+    for (let j = i - n; j <= i + n; j++) soma += pontos[j][1];
+    return [x, soma / (2 * n + 1)];
+  });
 }

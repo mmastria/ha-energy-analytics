@@ -61,15 +61,21 @@ tentar instalar noutra instância.
 
 ## Acompanhamento
 
-Aba padrão. Uma tabela por faixa horária (**a**–**g** e total do dia), só com o grupo do mês da data
-escolhida: **grid, casa, solar, injetado, SOC, autonomia**. Cada célula traz o valor **real** e,
-entre parênteses, a **média estimada** por dia da tabela Estatística do Planner (mesmo período e
-mesmas regras que estiverem na aba Planner).
+Aba padrão: o que aconteceu num **dia, mês ou ano**, ao lado do estimado.
 
-- Data: ◀ ▶, campo de data e **Hoje**; hoje se atualiza a cada 5 min.
-- Fonte: estatísticas de 5 min; dias que o recorder já purgou usam as de 1 h (cada hora vale meia
-  para cada meia hora).
-- Autonomia real: SOC real do dia com o mesmo consumo médio de backup da Estatística.
+- Botões **Dia / Mês / Ano**, ◀ ▶ (andam na unidade escolhida), seletor da data, **Hoje** e
+  **Atualizar**. O dia e o mês correntes se atualizam a cada 5 min.
+- **Tabela** por faixa horária (**a**–**g** e total): grid, casa, solar, injetado, SOC, autonomia.
+  Cada célula traz o **real** (soma do período; SOC e autonomia são médias) e, entre parênteses, o
+  **estimado** para os mesmos dias: a média por dia da tabela Estatística do Planner no grupo do mês
+  de cada dia (mesmo período e mesmas regras da aba Planner). No ano, o cabeçalho junta os grupos.
+- **Gráfico de SOC**: estimado (amarelo, ao fundo) e real (azul). Dia: de 00:00 a 24:00, estimado de
+  hora em hora (média do grupo), real a cada 5 min (linha suavizada; o balão mostra o medido).
+  Mês: um ponto por dia. Ano: um ponto por mês.
+- Fonte: estatísticas de 5 min; dias que o recorder já purgou, e o ano inteiro (menos hoje), usam as
+  de 1 h (cada hora vale meia para cada meia hora). O SOC real só existe desde que o sensor passou a
+  ter estatística.
+- Autonomia real: SOC real com o mesmo consumo médio de backup da Estatística.
 
 ## Planner
 
@@ -326,7 +332,7 @@ Comandos do **Planner** (todos exigem sessão autenticada; os marcados *admin* r
 | `energy_analytics/planner_rules` | — | `{valores{}, aplicado_em, tabela[{key,kind,default,min,max,step,unit}]}` |
 | `energy_analytics/planner_apply` *(admin)* | `valores{}` (parcial ou completo) | `{aplicado_em, valores{}}`; inválido → erro `invalid_rules` com `error.erros[]` (lista) e `error.message` (junta com `; `) |
 | `energy_analytics/planner_data` | `from`, `to` (AAAA-MM-DD; invertidos são trocados) | ver abaixo; erros `invalid_date`, `invalid_request` (acima de 366 dias), `energy_not_configured` |
-| `energy_analytics/planner_day` | `date` (opcional, default hoje) | `{date, today, ate_min, fonte, slots[48]}`; cada slot de 30 min é `null` ou `[rede, injetado, solar, carga, descarga, soc]` |
+| `energy_analytics/planner_days` | `from`, `to` (opcionais, default hoje; até um ano) | `{today, days: [{date, ate_min, fonte, slots[48], soc?}]}`; cada slot de 30 min é `null` ou `[rede, injetado, solar, carga, descarga, soc]`; `soc` (curva `[[minuto, %]]`) só no pedido de um dia |
 | `energy_analytics/bills` | — | `{contas[], falhas[], erro}` — `contas.json` sem `instalacao`/`nota_fiscal`; `erro` = `null`\|`"ausente"`\|`"ilegivel"` (não é erro do WS) |
 | `energy_analytics/bills_scan` *(admin)* | — | `{lidas_agora[], falhas[], total}`; pasta inacessível → erro `bills_unavailable` |
 | `energy_analytics/bill_confirm` *(admin)* | `referencia` (`AAAA-MM`) | `{referencia, confirmada: true}`; mês fora do índice → erro `not_found` |
@@ -383,7 +389,7 @@ custom_components/energy_analytics/
   labels.py         getStatisticLabel do HA
   websocket.py      comandos tree, series, planner_* e bills*
   www/panel.js      invólucro: barra de abas e montagem das telas
-  www/planner_day.js   resumo do dia real por faixa (Acompanhamento)
+  www/planner_day.js   resumo por faixa (dia/mês/ano) e curvas de SOC (Acompanhamento)
   www/analytics.js  UI do Analytics (custom element + Shadow DOM)
   www/planner.js    UI do Planner
   www/planner_sim.js   simulação das regras (roda no navegador)

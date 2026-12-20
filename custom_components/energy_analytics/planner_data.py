@@ -19,6 +19,8 @@ rodarem sem Home Assistant.
 """
 from __future__ import annotations
 
+import bisect
+
 import datetime as dt
 import json
 import os
@@ -531,34 +533,83 @@ async def fetch(hass, d_from: dt.date, d_to: dt.date) -> dict:
     return await hass.async_add_executor_job(_build)
 
 
-async def fetch_dia(hass, dia: dt.date | None = None) -> dict:
-    """Um dia como aconteceu (default hoje): {date, today, ate_min, fonte, slots}."""
+def por_dia(rows, los, i_ts: int):
+    """Separa `rows` (ordem livre) em um balde por dia. los = inicio (epoch) de cada dia, crescente."""
+    baldes = [[] for _ in los]
+    for r in rows:
+        k = bisect.bisect_right(los, r[i_ts]) - 1
+        if k >= 0 and r[i_ts] - los[k] < 86400:
+            baldes[k].append(r)
+    return baldes
+
+
+def serie_soc(soc_rows, lo: float, minutos: int):
+    """Curva de SOC de um dia: [[minuto desde 00:00, %]], cada ponto no meio da sua linha."""
+    meio = minutos / 2
+    out = []
+    for ts, v in soc_rows:
+        seg = ts - lo
+        if v is None or not 0 <= seg < 86400:
+            continue
+        x = seg / 60 + meio
+        out.append([int(x) if x == int(x) else x, round(float(v), 1)])
+    return sorted(out)
+
+
+# ate' aqui o periodo usa as linhas de 5 min; acima disso (ano), so' as de hoje
+_MAX_DIAS_5MIN = 31
+
+
+async def fetch_dias(hass, d_from: dt.date | None = None, d_to: dt.date | None = None) -> dict:
+    """Dias como aconteceram (default hoje): {today, days: [{date, ate_min, fonte, slots[, soc]}]}.
+
+    `soc` (a curva fina) so' vem quando o pedido e' de um dia.
+    """
     from . import recorder_db
     from .energy_tree import async_get_tree
 
     tz = ZoneInfo(hass.config.time_zone)
     tree = await async_get_tree(hass)
     hoje = dt.datetime.now(tz).date()
-    dia = dia or hoje
-    lo, hi = _epoch(dia, tz), _epoch(dia + dt.timedelta(days=1), tz)
+    d_from = d_from or hoje
+    d_to = min(d_to or d_from, hoje)
+    dias = [d_from + dt.timedelta(k) for k in range((d_to - d_from).days + 1)]
+    los = [_epoch(d, tz) for d in dias]
+    fim = _epoch(d_to + dt.timedelta(days=1), tz)
     col = {tree.GRID_IN: 0, tree.GRID_OUT: 1, tree.SOLAR: 2, tree.BATT_CHG: 3, tree.BATT_DIS: 4}
 
-    async def ler(sql, sql_soc, minutos):
+    async def ler(sql, sql_soc, desde):
+        """-> (linhas (coluna, ts, delta), linhas de SOC) de `desde` ate' o fim do periodo."""
+        if desde >= fim:
+            return [], []
         rows = await recorder_db.query(
-            hass, sql, {"ids": list(col), "lo": lo, "hi": hi, "back": lo - 86400},
+            hass, sql, {"ids": list(col), "lo": desde, "hi": fim, "back": desde - 86400},
             expanding=("ids",))
         soc_rows = await recorder_db.query(
-            hass, sql_soc, {"ent": const.BATTERY_SOC_ENTITY, "lo": lo, "hi": hi})
-        linhas = [(col[sid], ts, d) for sid, ts, d in rows if sid in col]
-        return (*slots_do_dia(linhas, soc_rows, lo, minutos), cobertura(linhas, lo, minutos))
+            hass, sql_soc, {"ent": const.BATTERY_SOC_ENTITY, "lo": desde, "hi": fim})
+        return [(col[sid], ts, d) for sid, ts, d in rows if sid in col], soc_rows
 
-    passado = dia < hoje
-    curto = await ler(_SQL_CINCO_MIN, _SQL_SOC_CINCO_MIN, 5)
-    longo = curto
-    if passado and curto[2] < 48 * len(col):
-        longo = await ler(_SQL_HORAS, _SQL_SOC_HORA, 60)
-    slots, ate, fonte = melhor_dia(curto, longo, passado)
-    return {
-        "date": dia.isoformat(), "today": hoje.isoformat(), "ate_min": ate, "fonte": fonte,
-        "slots": [None if s is None else [None if x is None else round(x, 4) for x in s] for s in slots],
-    }
+    ini5 = d_from if len(dias) <= _MAX_DIAS_5MIN else max(d_from, hoje)
+    linhas5, soc5 = await ler(_SQL_CINCO_MIN, _SQL_SOC_CINCO_MIN, _epoch(ini5, tz))
+    curtos = list(zip(por_dia(linhas5, los, 1), por_dia(soc5, los, 0)))
+    falta = any(d < hoje and cobertura(rows, lo, 5) < 48 * len(col)
+                for d, lo, (rows, _) in zip(dias, los, curtos))
+    linhas1, soc1 = await ler(_SQL_HORAS, _SQL_SOC_HORA, los[0]) if falta else ([], [])
+    longos = list(zip(por_dia(linhas1, los, 1), por_dia(soc1, los, 0)))
+
+    def montar():
+        out = []
+        for d, lo, curto, longo in zip(dias, los, curtos, longos):
+            c, h = ((*slots_do_dia(rows, soc, lo, m), cobertura(rows, lo, m))
+                    for (rows, soc), m in ((curto, 5), (longo, 60)))
+            slots, ate, fonte = melhor_dia(c, h, d < hoje)
+            dia = {"date": d.isoformat(), "ate_min": ate, "fonte": fonte,
+                   "slots": [None if s is None else [None if x is None else round(x, 4) for x in s]
+                             for s in slots]}
+            if len(dias) == 1:
+                usado, m = (longo, 60) if fonte == "1h" else (curto, 5)
+                dia["soc"] = serie_soc(usado[1], lo, m)
+            out.append(dia)
+        return out
+
+    return {"today": hoje.isoformat(), "days": await hass.async_add_executor_job(montar)}

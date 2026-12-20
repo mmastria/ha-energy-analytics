@@ -12,7 +12,7 @@
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {resumoDoDia, grupoDaData, celula, meiasHorasSemDado} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -21,6 +21,9 @@ const PLANNER_MAX_DAYS = 366;
 const MIN_DATE_FALLBACK = '2024-01-01';
 const HOJE_MS = 5 * 60 * 1000;            // o recorder fecha uma linha nova a cada 5 min
 const FAIXA_TR = ['', '', '', 'i', 'p', 'i', ''];   // destaque intermediário/ponta por faixa
+const MODOS = [['dia', 'Dia'], ['mes', 'Mês'], ['ano', 'Ano']];
+// curvas de SOC (validadas para o fundo escuro): estimado claro ao fundo, real por cima
+const COR = {est: '#d28e05', real: '#338ced', eixo: '#9b9b9b', grade: '#2a2a2a', caixa: '#242424', texto: '#e1e1e1'};
 
 /* ---------- textos das regras (cópia do SPEC do artifact; "SOC meta", nunca "SOC máximo") ---- */
 const SPEC = [
@@ -120,6 +123,14 @@ const STYLE = `
   table.main.acomp{min-width:820px}
   .acomp th.band{min-width:170px}
   .acomp th.band em{font-style:normal;color:var(--fg-dim);font-size:11px;margin-left:6px}
+  select{background:var(--card2);color:var(--fg);border:1px solid var(--divider);border-radius:6px;padding:6px 8px;font:inherit}
+  .bar [hidden]{display:none}
+  .seg{display:inline-flex}
+  .seg button{background:var(--card2);border-color:var(--divider);color:var(--fg);border-radius:0;margin-left:-1px}
+  .seg button:first-child{border-radius:6px 0 0 6px;margin-left:0}
+  .seg button:last-child{border-radius:0 6px 6px 0}
+  .seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#04202e}
+  #socChart{height:340px;width:100%}
   .leg{display:flex;gap:18px;margin:8px 0;color:var(--fg-dim);font-size:12px}
   .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid var(--divider)}
   .kyear{font-size:15px;margin:12px 0}
@@ -149,11 +160,14 @@ const TEMPLATE = `
 <main>
 <section id="pageAcomp">
   <h1>Acompanhamento</h1>
-  <p class="dim">Em cada célula, o valor <b>real</b> do dia (kWh) e, entre parênteses, a <b>média estimada</b> por dia: a da tabela Estatística do Planner, no grupo do mês da data.</p>
+  <p class="dim">Em cada célula, o valor <b>real</b> (kWh no dia, mês ou ano) e, entre parênteses, o <b>estimado</b> para os mesmos dias: a média por dia da tabela Estatística do Planner, no grupo do mês de cada dia. SOC e autonomia são médias.</p>
   <div class="bar" style="margin:0 0 8px">
-    <button type="button" id="prevDay" class="sec" title="dia anterior" aria-label="dia anterior">◀</button>
-    <label class="f">Data <input type="date" id="day"></label>
-    <button type="button" id="nextDay" class="sec" title="dia seguinte" aria-label="dia seguinte">▶</button>
+    <button type="button" id="prevDay" class="sec" title="anterior" aria-label="anterior">◀</button>
+    <label class="f" id="pickDay">Data <input type="date" id="day"></label>
+    <label class="f" id="pickMonth" hidden>Mês <select id="month"></select></label>
+    <label class="f" id="pickYear" hidden>Ano <select id="year"></select></label>
+    <button type="button" id="nextDay" class="sec" title="seguinte" aria-label="seguinte">▶</button>
+    <span class="seg" role="group" aria-label="agrupamento" id="modos">${MODOS.map(([k, t]) => `<button type="button" data-modo="${k}" aria-pressed="${k === 'dia'}">${t}</button>`).join('')}</span>
     <button type="button" id="todayBtn" class="sec">Hoje</button>
     <button type="button" id="reload" class="sec">Atualizar</button>
     <span class="status" id="todayInfo" role="status"></span>
@@ -161,6 +175,9 @@ const TEMPLATE = `
   <div id="todayMsg"></div>
   <div class="card"><table class="main acomp" id="today"></table></div>
   <div class="leg"><span><i style="background:transparent"></i>Fora de ponta</span><span><i style="background:#ffdf5c"></i>Intermediário (d, f)</span><span><i style="background:#f79a93"></i>Ponta (e)</span></div>
+  <h2 id="socTitle">SOC da bateria</h2>
+  <p class="dim" id="socNote"></p>
+  <div class="card"><div id="socChart" role="img" aria-label="Gráfico do SOC real e estimado"></div></div>
 </section>
 <section id="pagePlanner" hidden>
   <h1>Energia por faixa horária com as regras da bateria</h1>
@@ -243,9 +260,11 @@ class EnergyPlannerView extends HTMLElement {
     this.aplicadoEm = null;
     this.D = null;               // payload de planner_data
     this.R = null;               // resultado do simulate() em tela
-    this.T = null;               // payload de planner_day
+    this.T = null;               // {today, days, modo, ancora} de planner_days
     this._seqDia = 0; this._diaTimer = null; this._dtDia = null;
     this.day = null;             // data escolhida no Acompanhamento; null = hoje (acompanha a virada)
+    this.modo = 'dia';           // agrupamento do Acompanhamento: dia | mes | ano
+    this._chart = null; this._echarts = null; this._ro = null; this._socOpt = null;
     this._page = 'acomp'; this._scroll = {};
     this._loadErr = null; this._pronto = false;
     this.bills = [];
@@ -285,12 +304,15 @@ class EnergyPlannerView extends HTMLElement {
     this._init();
     this._applyPage();
     this._diaTimer = setInterval(() => {
-      if (!document.hidden && !this.hidden && this._page === 'acomp' && !this.day) this._loadDay();
+      // o ano não se recarrega sozinho: é muita linha para mudar quase nada
+      if (!document.hidden && !this.hidden && this._page === 'acomp' && !this.day && this.modo !== 'ano') this._loadDay();
     }, HOJE_MS);
   }
 
   disconnectedCallback() {
     clearTimeout(this._runTimer); clearTimeout(this._dtTimer); clearTimeout(this._dtDia); clearInterval(this._diaTimer);
+    if (this._ro) { this._ro.disconnect(); this._ro = null; }
+    if (this._chart) { this._chart.dispose(); this._chart = null; }
     this._booted = false;
   }
 
@@ -319,6 +341,12 @@ class EnergyPlannerView extends HTMLElement {
     this.$('todayBtn').addEventListener('click', () => this._setDay(null));
     this.$('prevDay').addEventListener('click', () => this._stepDay(-1));
     this.$('nextDay').addEventListener('click', () => this._stepDay(1));
+    this.$('modos').addEventListener('click', e => {
+      const b = e.target.closest('button[data-modo]');
+      if (b) this._setModo(b.dataset.modo);
+    });
+    this.$('month').addEventListener('change', () => this._setDay(this.$('month').value + '-01'));
+    this.$('year').addEventListener('change', () => this._setDay(this.$('year').value + '-01-01'));
     this.$('day').addEventListener('change', () => {
       const v = this.$('day').value;
       if (!okDate(v) || v < this.meta.min_date) return;   // campo vazio ou ano incompleto = digitando
@@ -540,38 +568,69 @@ class EnergyPlannerView extends HTMLElement {
     this._run();
   }
 
-  _stepDay(n) {
-    const hoje = (this.T && this.T.today) || this.meta.today || iso(new Date());
-    this._setDay(addDays(this.day || hoje, n));
-  }
+  get _hoje() { return (this.T && this.T.today) || this.meta.today || iso(new Date()); }
 
+  _stepDay(n) { this._setDay(passo(this.modo, this.day || this._hoje, n)); }
+
+  // Data de referência: null = o período corrente (acompanha a virada do dia).
   _setDay(d) {
-    const hoje = (this.T && this.T.today) || this.meta.today || iso(new Date());
-    this.day = !d || d >= hoje ? null : (d < this.meta.min_date ? this.meta.min_date : d);
-    this.$('day').value = this.day || hoje;
+    const hoje = this._hoje;
+    let v = !d ? null : (d < this.meta.min_date ? this.meta.min_date : d);
+    if (v && intervalo(this.modo, v, hoje, this.meta.min_date).fim >= hoje) v = null;
+    this.day = v;
+    this.$('day').value = v || hoje;
     this.$('todayInfo').textContent = 'Carregando…';
     this._loadDay();
   }
 
+  _setModo(m) {
+    if (m === this.modo) return;
+    this.modo = m;
+    for (const b of this.$('modos').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.modo === m));
+    this.$('pickDay').hidden = m !== 'dia';
+    this.$('pickMonth').hidden = m !== 'mes';
+    this.$('pickYear').hidden = m !== 'ano';
+    this._setDay(this.day);
+  }
+
   async _loadDay() {
-    const seq = ++this._seqDia;
+    const seq = ++this._seqDia, modo = this.modo, dia = this.day;
+    let args = {};
+    if (dia || modo !== 'dia') {
+      const iv = intervalo(modo, dia || this._hoje, this._hoje, this.meta.min_date);
+      args = {from: iv.ini, to: iv.fim};
+    }
     try {
-      const T = await this._ws('planner_day', this.day ? {date: this.day} : {});
+      const res = await this._ws('planner_days', args);
       if (seq !== this._seqDia) return;
-      this.T = T;
+      this.T = {today: res.today, days: res.days, modo, ancora: dia || res.today};
     } catch (err) {
       if (seq !== this._seqDia) return;
       this.T = null;
       this.$('todayInfo').textContent = '';
-      this.$('todayMsg').innerHTML = `<div class="msg bad" role="alert">Não foi possível ler o dia: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
+      this.$('todayMsg').innerHTML = `<div class="msg bad" role="alert">Não foi possível ler o período: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
       this.$('today').innerHTML = '';
+      this._drawSoc(null);
       return;
     }
-    const inp = this.$('day');
-    inp.min = this.meta.min_date; inp.max = this.T.today; inp.value = this.T.date;
-    this.$('nextDay').disabled = this.T.date >= this.T.today;
-    this.$('prevDay').disabled = this.T.date <= this.meta.min_date;
+    this._fillPickers();
     this._renderToday();
+  }
+
+  _fillPickers() {
+    const {today, ancora} = this.T, min = this.meta.min_date;
+    const inp = this.$('day');
+    inp.min = min; inp.max = today; inp.value = ancora;
+    const meses = [], anos = [];
+    for (let d = today.slice(0, 7) + '-01'; d.slice(0, 7) >= min.slice(0, 7); d = passo('mes', d, -1)) meses.push(d.slice(0, 7));
+    for (let a = Number(today.slice(0, 4)); a >= Number(min.slice(0, 4)); a--) anos.push(String(a));
+    this.$('month').innerHTML = meses.map(m => `<option value="${m}">${intervalo('mes', m + '-01', today, min).rotulo}</option>`).join('');
+    this.$('year').innerHTML = anos.map(a => `<option value="${a}">${a}</option>`).join('');
+    this.$('month').value = ancora.slice(0, 7);
+    this.$('year').value = ancora.slice(0, 4);
+    const iv = intervalo(this.T.modo, ancora, today, min);
+    this.$('nextDay').disabled = iv.fim >= today;
+    this.$('prevDay').disabled = iv.ini <= min;
   }
 
   /* ---------- simulação ---------------------------------------------------------------------- */
@@ -662,63 +721,170 @@ class EnergyPlannerView extends HTMLElement {
     this.$('main').innerHTML = `<thead><tr><th rowspan="2" scope="col" class="band">Faixa e horário</th>${head1}</tr><tr>${head2}</tr></thead><tbody>${body}</tbody>`;
   }
 
-  // Acompanhamento: por faixa, o dia real e, entre parênteses, a média por dia do grupo do mês dele.
+  // Estimado por dia de um grupo, tirado da simulação (mesmos números da tabela Estatística).
+  _plano() {
+    const r = this.R;
+    const socDia = gi => {
+      if (!r || !r.days[gi]) return NaN;
+      const peso = r.T[gi].reduce((a, t) => a + t[5], 0);
+      return peso ? r.T[gi].reduce((a, t) => a + t[4], 0) / peso : NaN;
+    };
+    return {
+      socDia,
+      socHora: r ? r.socHora.map((c, gi) => (r.days[gi] ? c : c.map(() => NaN))) : null,
+      faixa: (gi, bi) => {
+        const n = r ? r.days[gi] : 0;
+        if (!n || !r.T[gi][bi][5]) return null;
+        const t = r.T[gi][bi];
+        return {g: t[0] / n, casa: t[1] / n, s: t[2] / n, x: t[3] / n, soc: r.auto[gi][bi].soc, auto: r.auto[gi][bi].h};
+      },
+    };
+  }
+
+  // Acompanhamento: por faixa, o que aconteceu no período e, entre parênteses, o estimado.
   _renderToday() {
     const T = this.T;
     if (!T) { this.$('today').innerHTML = ''; return; }
-    const r = this.R, gi = grupoDaData(T.date, GROUPS), g = GROUPS[gi];
-    const n = r ? r.days[gi] : 0;
-    const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    const r = this.R, {modo, ancora, days} = T;
+    const iv = intervalo(modo, ancora, T.today, this.meta.min_date);
     const etaInv = this._spec.eficiencia_inversor ? this._rulesForSim().etaInv : 1;
-    const dia = resumoDoDia(T, etaInv, BANDS);
+    const plano = this._plano();
+    const res = resumoDoPeriodo(days, etaInv, BANDS, GROUPS, plano,
+      (gi, bi, soc) => (r && r.days[gi] ? r.autonomia(gi, bi, soc) : NaN));
 
-    const info = [dmy(T.date), !T.ate_min ? 'sem dados' : (T.date === T.today ? `dados até ${hhmm(T.ate_min)}` : 'dia encerrado')];
-    if (T.fonte === '1h') info.push('a partir de dados de hora em hora');
-    const faltam = meiasHorasSemDado(T);
-    if (faltam) info.push(`faltam ${faltam} meia(s) hora(s) de dados`);
-    this.$('todayInfo').textContent = info.join(' · ');
+    // cabeçalho: um grupo (dia e mês) ou os grupos que o período atravessa (ano)
+    const unico = res.grupos.length === 1 ? res.grupos[0] : null;
+    const cls = unico === null ? '' : GROUPS[unico][0];
+    const nDias = unico !== null && r ? r.days[unico] : 0;
+    const titulo = unico === null
+      ? `${res.grupos.map(gi => GROUPS[gi][1]).join(' + ')} <span>cada dia no grupo do seu mês</span>`
+      : `${GROUPS[unico][1]} <span>(${GROUPS[unico][2]}) · ${nDias} dias</span>`;
 
-    const kwh = x => br(x, 1), pct = x => br(x) + '%';
-    const linha = (rot, real, plan, tr) => {
-      const celulas = [['grid', plan.g], ['casa', plan.casa], ['s', plan.s], ['x', plan.x]].map(([k, v], j) =>
-        celula(`${g[0]}${j === 0 ? ' grid' : ''}`, real[k === 'grid' ? 'g' : k], v, kwh)).join('') +
-        celula(`${g[0]} soc`, real.soc, plan.soc, pct) +
-        (plan.total ? `<td class="${g[0]} z">—</td>` : celula(g[0], plan.autoReal, plan.auto, hm));
-      const andando = real.estado === 'parcial' ? '<em>em andamento</em>' : '';
+    this.$('todayInfo').textContent = this._infoPeriodo(T, iv, res);
+
+    const kwh = x => br(x, x >= 1000 ? 0 : 1), pct = x => br(x) + '%';
+    const linha = (rot, f, tr, semAuto) => {
+      const celulas = ['g', 'casa', 's', 'x'].map((c, j) =>
+        celula(`${cls}${j === 0 ? ' grid' : ''}`, f.real[c], f.plano[c], kwh)).join('') +
+        celula(`${cls} soc`, f.real.soc, f.plano.soc, pct) +
+        (semAuto ? `<td class="${cls} z">—</td>` : celula(cls, f.real.auto, f.plano.auto, hm));
+      const andando = f.estado === 'parcial' ? '<em>em andamento</em>' : '';
       return `<tr class="${tr}"><th scope="row" class="band">${rot}${andando}</th>${celulas}</tr>`;
     };
-    const med = (bi, j) => n ? r.T[gi][bi][j] / n : NaN;
-
     let body = '';
-    BANDS.forEach(([l, h], bi) => {
-      const real = dia.faixas[bi], temPlano = n > 0 && r.T[gi][bi][5] > 0;
-      body += linha(`<b>${l}</b><span>${h}</span>`, real, {
-        g: med(bi, 0), casa: med(bi, 1), s: med(bi, 2), x: med(bi, 3),
-        soc: temPlano ? r.auto[gi][bi].soc : NaN,
-        auto: temPlano ? r.auto[gi][bi].h : NaN,
-        autoReal: r && real.soc !== null && n > 0 ? r.autonomia(gi, bi, real.soc) : NaN,
-      }, FAIXA_TR[bi]);
-    });
-    const soma = j => n ? r.T[gi].reduce((a, t) => a + t[j], 0) / n : NaN;
-    const peso = r ? r.T[gi].reduce((a, t) => a + t[5], 0) : 0;
-    body += linha('<b>Σ</b><span>Total do dia</span>', dia.total, {
-      g: soma(0), casa: soma(1), s: soma(2), x: soma(3),
-      soc: n && peso ? r.T[gi].reduce((a, t) => a + t[4], 0) / peso : NaN,
-      total: true,
-    }, 'tot');
+    BANDS.forEach(([l, h], bi) => { body += linha(`<b>${l}</b><span>${h}</span>`, res.faixas[bi], FAIXA_TR[bi]); });
+    body += linha(`<b>Σ</b><span>Total do ${MODOS.find(m => m[0] === modo)[1].toLowerCase()}</span>`, res.total, 'tot', true);
 
-    const head = '<th scope="col" class="' + g[0] + ' grid">grid</th>' + ['casa', 'solar', 'injetado'].map(x => `<th scope="col" class="${g[0]}">${x}</th>`).join('') +
-      `<th scope="col" class="${g[0]} soc">SOC</th><th scope="col" class="${g[0]}">autonomia</th>`;
+    const head = `<th scope="col" class="${cls} grid">grid</th>` + ['casa', 'solar', 'injetado'].map(x => `<th scope="col" class="${cls}">${x}</th>`).join('') +
+      `<th scope="col" class="${cls} soc">SOC</th><th scope="col" class="${cls}">autonomia</th>`;
     this.$('today').innerHTML = `<thead><tr><th rowspan="2" scope="col" class="band">Faixa e horário</th>` +
-      `<th colspan="6" scope="colgroup" class="${g[0]} grp">${g[1]} <span>(${g[2]}) · ${n} dias</span></th></tr><tr>${head}</tr></thead><tbody>${body}</tbody>`;
+      `<th colspan="6" scope="colgroup" class="${cls} grp">${titulo}</th></tr><tr>${head}</tr></thead><tbody>${body}</tbody>`;
 
     const val = this._validate();
+    const semPlano = r ? res.grupos.filter(gi => !r.days[gi]).map(gi => GROUPS[gi][1]) : [];
     let msg = '';
     if (this._loadErr) msg = `<div class="msg bad">Sem estimado: ${esc(this._loadErr)}</div>`;
     else if (val.geral.length || Object.keys(val.campo).length) msg = '<div class="msg warn">Há regras inválidas na aba Planner.</div>';
-    else if (r && !n) msg = `<div class="msg warn">O período escolhido no Planner não tem dias dos meses do grupo ${esc(g[1])}: sem estimado.</div>`;
+    else if (semPlano.length) msg = `<div class="msg warn">O período escolhido no Planner não tem dias dos meses do grupo ${esc(semPlano.join(', '))}: sem estimado.</div>`;
     else if (this._dirtyKeys().length) msg = '<div class="msg warn">O estimado usa edições ainda não aplicadas da aba Planner.</div>';
     this.$('todayMsg').innerHTML = msg;
+
+    this._drawSoc(seriesSoc(modo, ancora, days, r ? plano : null, GROUPS));
+  }
+
+  _infoPeriodo(T, iv, res) {
+    const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    const info = [iv.rotulo];
+    const deHoras = T.days.filter(d => d.fonte === '1h').length;
+    if (T.modo === 'dia') {
+      const d = T.days[0];
+      info.push(!d || !d.ate_min ? 'sem dados' : (d.date === T.today ? `dados até ${hhmm(d.ate_min)}` : 'dia encerrado'));
+      if (deHoras) info.push('a partir de dados de hora em hora');
+      const faltam = d ? meiasHorasSemDado(d) : 0;
+      if (faltam) info.push(`faltam ${faltam} meia(s) hora(s) de dados`);
+    } else {
+      info.push(res.diasComDado ? `${res.diasComDado} dia(s) com dados` : 'sem dados');
+      if (res.diasComSoc < res.diasComDado) info.push(`SOC real em ${res.diasComSoc} dia(s)`);
+      if (deHoras) info.push(deHoras === T.days.length ? 'a partir de dados de hora em hora' : `${deHoras} dia(s) a partir de dados de hora em hora`);
+    }
+    return info.join(' · ');
+  }
+
+  /* ---------- gráfico de SOC ----------------------------------------------------------------- */
+  async _drawSoc(s) {
+    const T = this.T, el = this.$('socChart');
+    if (!s || !T) { this._socOpt = null; if (this._chart) this._chart.clear(); return; }
+    this._socOpt = this._socOption(s, T.modo);
+    this.$('socNote').textContent = {
+      dia: 'De 00:00 a 24:00. Estimado: média do grupo do mês, de hora em hora. Real: o medido no dia, a cada 5 min (ou de hora em hora em dias antigos).',
+      mes: 'Média de cada dia do mês. Estimado: a média diária do grupo do mês.',
+      ano: 'Média de cada mês do ano. Estimado: a média diária do grupo de cada mês.',
+    }[T.modo];
+    if (!this._echarts) {
+      try { this._echarts = await import('./echarts.esm.min.js'); }
+      catch (e) { el.textContent = `Não foi possível carregar o gráfico: ${e && e.message || e}`; return; }
+    }
+    if (!this._ro) {
+      this._ro = new ResizeObserver(() => this._paintSoc());   // também quando a aba volta a ficar visível
+      this._ro.observe(el);
+    }
+    this._paintSoc();
+  }
+
+  _paintSoc() {
+    const el = this.$('socChart');
+    if (!this._booted || !this._echarts || !el.clientWidth) return;   // aba escondida: desenha depois
+    if (!this._chart) this._chart = this._echarts.init(el, null, {renderer: 'canvas'});
+    this._chart.resize();
+    if (this._socOpt) this._chart.setOption(this._socOpt, true);
+  }
+
+  _socOption(s, modo) {
+    const dia = modo === 'dia';
+    const cap = this._spec.capacidade ? this._rulesForSim().cap : null;
+    const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');
+    const valor = v => (v === null || v === undefined || !Number.isFinite(v) ? '—'
+      : `${br(v)}%${cap ? ` · ${br(v * cap / 100, 1)} kWh` : ''}`);
+    const linha = (name, color, data, extra) => ({
+      name, type: 'line', data, smooth: true, smoothMonotone: 'x', connectNulls: false,
+      showSymbol: !dia, symbolSize: 8, itemStyle: {color}, lineStyle: {width: 2, color}, ...extra,
+    });
+    const eixo = {axisLine: {lineStyle: {color: COR.grade}}, axisLabel: {color: COR.eixo}, axisTick: {show: false}};
+    return {
+      animation: false,
+      grid: {left: 48, right: 24, top: 40, bottom: 32},
+      legend: {top: 8, textStyle: {color: COR.texto}, data: ['Estimado', 'Real']},
+      tooltip: {
+        trigger: 'axis', backgroundColor: COR.caixa, borderColor: COR.grade, textStyle: {color: COR.texto},
+        axisPointer: {type: 'line', lineStyle: {color: COR.eixo}},
+        formatter: ps => {
+          if (!ps.length) return '';
+          let titulo, est, real;
+          if (dia) {
+            const x = ps[0].axisValue;
+            titulo = hhmm(x);
+            est = valorEm(s.estimado, x);
+            real = valorEm(s.real, x, 90);
+          } else {
+            const i = ps[0].dataIndex;
+            titulo = modo === 'mes' ? `dia ${s.categorias[i]}` : s.categorias[i];
+            est = s.estimado[i]; real = s.real[i];
+          }
+          const ponto = cor => `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${cor};margin-right:6px"></span>`;
+          return `${titulo}<br>${ponto(COR.real)}Real <b>${valor(real)}</b><br>${ponto(COR.est)}Estimado <b>${valor(est)}</b>`;
+        },
+      },
+      xAxis: dia
+        ? {type: 'value', min: 0, max: 1440, interval: this.$('socChart').clientWidth < 600 ? 360 : 180, ...eixo,
+           axisLabel: {color: COR.eixo, formatter: hhmm}, splitLine: {show: false}}
+        : {type: 'category', data: s.categorias, boundaryGap: false, ...eixo},
+      yAxis: {type: 'value', min: 0, max: 100, interval: 25, axisLabel: {color: COR.eixo, formatter: '{value}%'},
+              splitLine: {lineStyle: {color: COR.grade}}},
+      series: [
+        linha('Estimado', COR.est, s.estimado, {z: 2, areaStyle: {color: COR.est, opacity: 0.14}}),
+        linha('Real', COR.real, dia ? suavizar(s.real, 10) : s.real, {z: 3}),
+      ],
+    };
   }
 
   // Estimado base anual = período simulado + média diária do último mês × dias que faltam para 365.

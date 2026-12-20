@@ -114,6 +114,22 @@ class DiasAnteriores(unittest.TestCase):
         self.assertEqual(pd.melhor_dia(vazio, vazio, passado=True), (vazio[0], 0, "5min"))
 
 
+class Periodo(unittest.TestCase):
+    LO = 1_000_000.0
+
+    def test_separa_as_linhas_por_dia(self):
+        los = [self.LO, self.LO + 86400, self.LO + 2 * 86400]
+        rows = [(0, self.LO - 300, 1.0), (0, self.LO, 2.0), (1, self.LO + 86400 + 60, 3.0),
+                (0, self.LO + 3 * 86400, 4.0)]
+        dias = pd.por_dia(rows, los, 1)
+        self.assertEqual(dias, [[(0, self.LO, 2.0)], [(1, self.LO + 86400 + 60, 3.0)], []])
+
+    def test_curva_de_soc_fica_no_meio_de_cada_linha(self):
+        soc = [(self.LO, 50.0), (self.LO + 300, 51.04), (self.LO + 600, None), (self.LO + 86400, 9.0)]
+        self.assertEqual(pd.serie_soc(soc, self.LO, 5), [[2.5, 50.0], [7.5, 51.0]])
+        self.assertEqual(pd.serie_soc([(self.LO + 3600, 80.0)], self.LO, 60), [[90, 80.0]])
+
+
 class Horas(unittest.TestCase):
     def test_horas_ok(self):
         rows = [(c, h, 1.0 + c) for h in range(48) for c in range(5)]

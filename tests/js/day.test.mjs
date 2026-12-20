@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado } from '../../custom_components/energy_analytics/www/planner_day.js';
+import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar } from '../../custom_components/energy_analytics/www/planner_day.js';
 import { simulate, BANDS, GROUPS } from '../../custom_components/energy_analytics/www/planner_sim.js';
 import { criarDados, regras } from './fixture_sintetica.mjs';
 
@@ -72,4 +72,126 @@ test('célula sem real ou sem estimado mostra travessão, e real zerado fica apa
 test('conta as meias horas sem dado dentro do trecho já decorrido', () => {
   const d = dia(600, k => (k === 3 || k === 4 ? null : [1, 0, 0, 0, 0, 50]));
   assert.equal(meiasHorasSemDado(d), 2);
+});
+
+/* ---------- dia / mês / ano ---------- */
+
+test('intervalo do dia, do mês e do ano, cortado em hoje e na data mínima', () => {
+  assert.deepEqual(intervalo('dia', '2026-12-05', '2026-12-19', '2024-01-01'), {ini: '2026-12-05', fim: '2026-12-05', rotulo: '05/12/2026'});
+  assert.deepEqual(intervalo('mes', '2026-12-05', '2026-12-19', '2024-01-01'), {ini: '2026-12-01', fim: '2026-12-19', rotulo: 'dezembro/2026'});
+  assert.deepEqual(intervalo('mes', '2026-02-10', '2026-12-19', '2024-01-01'), {ini: '2026-02-01', fim: '2026-02-28', rotulo: 'fevereiro/2026'});
+  assert.deepEqual(intervalo('ano', '2024-07-01', '2026-12-19', '2024-03-15'), {ini: '2024-03-15', fim: '2024-12-31', rotulo: '2024'});
+});
+
+test('passo anda um dia, um mês ou um ano sem estourar o fim do mês', () => {
+  assert.equal(passo('dia', '2026-03-01', -1), '2026-02-28');
+  assert.equal(passo('mes', '2026-01-31', 1), '2026-02-28');
+  assert.equal(passo('mes', '2026-01-15', -1), '2025-12-15');
+  assert.equal(passo('ano', '2024-02-29', 1), '2025-02-28');
+});
+
+const PLANO = {
+  faixa: (gi) => ({g: gi + 1, casa: 2, s: 3, x: 4, soc: (gi + 1) * 10, auto: gi + 5}),
+  socDia: (gi) => (gi + 1) * 10,
+};
+const autoReal = (gi, bi, soc) => soc / 10;
+const diaDe = (date, ate_min, v) => ({...dia(ate_min, () => v), date});
+
+test('período de um dia repete o resumo do dia e usa a média do grupo como estimado', () => {
+  const d = diaDe('2026-12-19', 600, [1, 0, 0, 0, 0, 50]);
+  const r = resumoDoPeriodo([d], 1, BANDS, GROUPS, PLANO, autoReal);
+  assert.deepEqual(r.faixas.map(f => f.estado), resumoDoDia(d, 1, BANDS).faixas.map(f => f.estado));
+  assert.equal(r.faixas[0].real.g, 18);
+  assert.equal(r.faixas[0].plano.g, 1);          // grupo alto (dezembro)
+  assert.equal(r.faixas[6].real.g, null);        // faixa futura
+  assert.equal(r.faixas[6].plano.g, 1);          // mas o estimado aparece
+  assert.equal(r.total.plano.g, 7);
+  assert.equal(r.total.real.soc, 50);
+  assert.equal(r.faixas[0].real.auto, 5);
+  assert.deepEqual(r.grupos, [0]);
+  assert.equal(r.diasComDado, 1);
+});
+
+test('período com meses de grupos diferentes soma o estimado dia a dia', () => {
+  const dias = [diaDe('2026-12-01', 1440, [1, 0, 0, 0, 0, 40]), diaDe('2026-03-01', 1440, [2, 0, 0, 0, 0, 60])];
+  const r = resumoDoPeriodo(dias, 1, BANDS, GROUPS, PLANO, autoReal);
+  assert.equal(r.total.real.g, 48 + 96);
+  assert.equal(r.total.plano.g, 7 * 1 + 7 * 2);
+  assert.equal(r.total.real.soc, 50);
+  assert.equal(r.total.plano.soc, 15);           // média de 10 (alto) e 20 (médio)
+  assert.deepEqual(r.grupos, [0, 1]);
+});
+
+test('o estimado só conta os dias que têm dado na faixa, e o SOC só os dias com SOC', () => {
+  const dias = [diaDe('2026-12-01', 1440, [1, 0, 0, 0, 0, null]), diaDe('2026-12-02', 540, [1, 0, 0, 0, 0, 80]),
+    {date: '2026-12-03', ate_min: 0, slots: Array(48).fill(null)}];
+  const r = resumoDoPeriodo(dias, 1, BANDS, GROUPS, PLANO, autoReal);
+  assert.equal(r.faixas[0].plano.g, 2);          // dois dias com dado na madrugada
+  assert.equal(r.faixas[6].plano.g, 1);          // só o primeiro chegou à noite
+  assert.equal(r.total.plano.g, 14);
+  assert.equal(r.diasComDado, 2);
+  assert.equal(r.diasComSoc, 1);
+});
+
+test('sem estimado para o grupo de um dos dias, o total estimado fica vazio', () => {
+  const semMedio = {faixa: (gi, bi) => (gi === 1 ? null : PLANO.faixa(gi, bi)), socDia: PLANO.socDia};
+  const dias = [diaDe('2026-12-01', 1440, [1, 0, 0, 0, 0, 40]), diaDe('2026-03-01', 1440, [1, 0, 0, 0, 0, 40])];
+  assert.ok(Number.isNaN(resumoDoPeriodo(dias, 1, BANDS, GROUPS, semMedio, autoReal).total.plano.g));
+});
+
+const socHora = [0, 1, 2].map(gi => Array.from({length: 25}, (_, h) => gi * 10 + h));
+
+test('curva do dia: estimado de hora em hora e real nos pontos medidos', () => {
+  const s = seriesSoc('dia', '2026-12-19', [{date: '2026-12-19', soc: [[2.5, 50], [7.5, 51]]}], {socHora, socDia: PLANO.socDia}, GROUPS);
+  assert.equal(s.estimado.length, 25);
+  assert.deepEqual(s.estimado[1], [60, 1]);
+  assert.deepEqual(s.estimado[24], [1440, 24]);
+  assert.deepEqual(s.real, [[2.5, 50], [7.5, 51]]);
+});
+
+test('curva do mês tem um ponto por dia do mês inteiro', () => {
+  const dias = [diaDe('2026-12-01', 1440, [0, 0, 0, 0, 0, 40])];
+  const s = seriesSoc('mes', '2026-12-19', dias, {socHora, socDia: PLANO.socDia}, GROUPS);
+  assert.equal(s.categorias.length, 31);
+  assert.deepEqual(s.real.slice(0, 2), [40, null]);
+  assert.equal(s.estimado[30], 10);
+});
+
+test('curva do ano tem um ponto por mês, com o estimado do grupo de cada um', () => {
+  const dias = [diaDe('2026-11-20', 1440, [0, 0, 0, 0, 0, 60]), diaDe('2026-11-21', 1440, [0, 0, 0, 0, 0, 80])];
+  const s = seriesSoc('ano', '2026-12-19', dias, {socHora, socDia: PLANO.socDia}, GROUPS);
+  assert.equal(s.categorias.length, 12);
+  assert.equal(s.real[10], 70);
+  assert.equal(s.real[0], null);
+  assert.deepEqual([s.estimado[0], s.estimado[2], s.estimado[3]], [10, 20, 30]);
+});
+
+test('valorEm interpola dentro da curva e devolve null fora dela', () => {
+  const p = [[0, 10], [60, 20]];
+  assert.equal(valorEm(p, 30), 15);
+  assert.equal(valorEm(p, 60), 20);
+  assert.equal(valorEm(p, 90), null);
+  assert.equal(valorEm([[2.5, 10], [300, 20]], 150, 30), null);   // buraco maior que o permitido
+});
+
+test('simulate expõe o SOC médio por hora, coerente com o SOC da tabela', () => {
+  const r = simulate(criarDados(), regras());
+  r.socHora.forEach((curva, gi) => {
+    assert.equal(curva.length, 25);
+    if (!r.days[gi]) return;
+    const daTabela = r.T[gi].reduce((a, t) => a + t[4], 0) / r.days[gi];
+    const daCurva = curva.slice(0, 24).reduce((a, v, h) => a + (v + curva[h + 1]) / 2, 0);
+    assert.ok(Math.abs(daTabela - daCurva) < 1e-6, `${gi}: ${daTabela} != ${daCurva}`);
+  });
+});
+
+test('suavizar tira os degraus de 1% sem mexer nas pontas nem atravessar buracos', () => {
+  const p = [[0, 50], [5, 50], [10, 51], [15, 51], [20, 52], [300, 90]];
+  const s = suavizar(p, 10);
+  assert.deepEqual(s.map(q => q[0]), p.map(q => q[0]));
+  assert.equal(s[0][1], 50);
+  perto(s[2][1], (50 + 50 + 51 + 51 + 52) / 5);
+  assert.equal(s[4][1], 52);      // vizinho do buraco: não mistura com o ponto distante
+  assert.equal(s[5][1], 90);
+  assert.deepEqual(suavizar([[30, 1], [90, null]], 10), [[30, 1], [90, null]]);
 });
