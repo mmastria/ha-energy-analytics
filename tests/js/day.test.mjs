@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase } from '../../custom_components/energy_analytics/www/planner_day.js';
+import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado } from '../../custom_components/energy_analytics/www/planner_day.js';
 import { simulate, BANDS, GROUPS } from '../../custom_components/energy_analytics/www/planner_sim.js';
 import { criarDados, regras } from './fixture_sintetica.mjs';
 
@@ -220,4 +220,11 @@ test('a base histórica para de andar em 2027 e fica sendo 2026', () => {
   assert.equal(periodoBase('2026-12-31'), null);
   assert.deepEqual(periodoBase('2027-01-01'), {from: '2026-01-01', to: '2026-12-31'});
   assert.deepEqual(periodoBase('2028-06-15'), {from: '2026-01-01', to: '2026-12-31'});
+});
+
+test('a cor do estimado segue o grupo do mês no dia e no mês; no ano não há grupo', () => {
+  assert.equal(grupoDoEstimado('dia', '2026-12-20', GROUPS), 'alto');
+  assert.equal(grupoDoEstimado('mes', '2026-07-01', GROUPS), 'medio');
+  assert.equal(grupoDoEstimado('mes', '2026-10-31', GROUPS), 'baixo');
+  assert.equal(grupoDoEstimado('ano', '2026-12-20', GROUPS), null);
 });

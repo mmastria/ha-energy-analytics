@@ -12,7 +12,7 @@
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -23,7 +23,8 @@ const HOJE_MS = 5 * 60 * 1000;            // o recorder fecha uma linha nova a c
 const FAIXA_TR = ['', '', '', 'i', 'p', 'i', ''];   // destaque intermediário/ponta por faixa
 const MODOS = [['dia', 'Dia'], ['mes', 'Mês'], ['ano', 'Ano']];
 // curvas de SOC (validadas para o fundo escuro): estimado claro ao fundo, real por cima
-const COR = {est: '#d28e05', real: '#338ced', eixo: '#9b9b9b', grade: '#2a2a2a', caixa: '#242424', texto: '#e1e1e1'};
+const COR = {est: '#d28e05', real: '#338ced', eixo: '#9b9b9b', grade: '#2a2a2a', caixa: '#242424', texto: '#e1e1e1',
+             alto: '#e57373', medio: '#ffd54f', baixo: '#81c784'};   // as cores dos grupos nas tabelas
 
 /* ---------- textos das regras (cópia do SPEC do artifact; "SOC meta", nunca "SOC máximo") ---- */
 const SPEC = [
@@ -862,6 +863,7 @@ class EnergyPlannerView extends HTMLElement {
   }
 
   _socOption(s, modo) {
+    const corEst = COR[grupoDoEstimado(modo, this.T.ancora, GROUPS)] || COR.est;
     const cap = this._spec.capacidade ? this._rulesForSim().cap : null;
     const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');
     const valor = v => (v === null || v === undefined || !Number.isFinite(v) ? '—'
@@ -883,7 +885,7 @@ class EnergyPlannerView extends HTMLElement {
           const x = ps[0].axisValue;
           const titulo = hhmm(x), est = valorEm(s.estimado, x), real = valorEm(s.real, x, 90);
           const ponto = cor => `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${cor};margin-right:6px"></span>`;
-          return `${titulo}<br>${ponto(COR.real)}Real <b>${valor(real)}</b><br>${ponto(COR.est)}Estimado <b>${valor(est)}</b>`;
+          return `${titulo}<br>${ponto(COR.real)}Real <b>${valor(real)}</b><br>${ponto(corEst)}Estimado <b>${valor(est)}</b>`;
         },
       },
       xAxis: {type: 'value', min: 0, max: 1440, interval: this.$('socChart').clientWidth < 600 ? 360 : 180, ...eixo,
@@ -891,8 +893,8 @@ class EnergyPlannerView extends HTMLElement {
       yAxis: {type: 'value', min: 0, max: 100, interval: 25, axisLabel: {color: COR.eixo, formatter: '{value}%'},
               splitLine: {lineStyle: {color: COR.grade}}},
       series: [
-        linha('Estimado', COR.est, s.estimado, {z: 2, areaStyle: {color: COR.est, opacity: 0.14}}),
-        linha('Real', COR.real, modo === 'dia' ? suavizar(s.real, 10) : s.real, {z: 3}),
+        linha('Estimado', corEst, s.estimado, {z: 2, areaStyle: {color: corEst, opacity: 0.14}}),
+        linha('Real', COR.real, modo === 'dia' ? suavizar(s.real, 10) : s.real, {z: 3, lineStyle: {width: 3, color: COR.real}}),
       ],
     };
   }

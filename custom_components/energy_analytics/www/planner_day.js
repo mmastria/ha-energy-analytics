@@ -183,3 +183,8 @@ export function suavizar(pontos, meiaJanela) {
 export function periodoBase(hoje) {
   return hoje >= '2027-01-01' ? {from: '2026-01-01', to: '2026-12-31'} : null;
 }
+
+// Grupo cuja cor vai na linha do estimado; no ano (mistura dos grupos) não há um só.
+export function grupoDoEstimado(modo, ancora, GROUPS) {
+  return modo === 'ano' ? null : GROUPS[grupoDaData(ancora, GROUPS)][0];
+}
