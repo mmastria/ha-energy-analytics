@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar } from '../../custom_components/energy_analytics/www/planner_day.js';
+import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase } from '../../custom_components/energy_analytics/www/planner_day.js';
 import { simulate, BANDS, GROUPS } from '../../custom_components/energy_analytics/www/planner_sim.js';
 import { criarDados, regras } from './fixture_sintetica.mjs';
 
@@ -194,4 +194,28 @@ test('suavizar tira os degraus de 1% sem mexer nas pontas nem atravessar buracos
   assert.equal(s[4][1], 52);      // vizinho do buraco: não mistura com o ponto distante
   assert.equal(s[5][1], 90);
   assert.deepEqual(suavizar([[30, 1], [90, null]], 10), [[30, 1], [90, null]]);
+});
+
+test('mês e ano mostram a média por dia, real e estimada, sem o dia em andamento', () => {
+  const dias = [diaDe('2026-12-01', 1440, [1, 0, 0, 0, 0, 40]), diaDe('2026-03-01', 1440, [2, 0, 0, 0, 0, 60]),
+    diaDe('2026-03-02', 600, [9, 0, 0, 0, 0, 10])];
+  const r = resumoDoPeriodo(dias, 1, BANDS, GROUPS, PLANO, autoReal, {media: true});
+  assert.equal(r.total.real.g, (48 + 96) / 2);
+  assert.equal(r.total.plano.g, (7 * 1 + 7 * 2) / 2);
+  assert.equal(r.faixas[0].real.g, (18 + 36) / 2);
+  assert.equal(r.total.real.soc, 50);
+  assert.equal(r.total.estado, 'completo');
+  assert.equal(r.diasComDado, 2);
+});
+
+test('mês que só tem o dia de hoje mostra o que há dele', () => {
+  const r = resumoDoPeriodo([diaDe('2026-12-01', 600, [1, 0, 0, 0, 0, 40])], 1, BANDS, GROUPS, PLANO, autoReal, {media: true});
+  assert.equal(r.total.real.g, 20);
+  assert.equal(r.total.estado, 'parcial');
+});
+
+test('a base histórica para de andar em 2027 e fica sendo 2026', () => {
+  assert.equal(periodoBase('2026-12-31'), null);
+  assert.deepEqual(periodoBase('2027-01-01'), {from: '2026-01-01', to: '2026-12-31'});
+  assert.deepEqual(periodoBase('2028-06-15'), {from: '2026-01-01', to: '2026-12-31'});
 });

@@ -12,7 +12,7 @@
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -160,7 +160,7 @@ const TEMPLATE = `
 <main>
 <section id="pageAcomp">
   <h1>Acompanhamento</h1>
-  <p class="dim">Em cada célula, o valor <b>real</b> (kWh no dia, mês ou ano) e, entre parênteses, o <b>estimado</b> para os mesmos dias: a média por dia da tabela Estatística do Planner, no grupo do mês de cada dia. SOC e autonomia são médias.</p>
+  <p class="dim">Em cada célula, o valor <b>real</b> e, entre parênteses, o <b>estimado</b> (a média por dia da tabela Estatística, no grupo do mês de cada dia). No dia, kWh do dia; no mês e no ano, a <b>média por dia</b>. Até 31/12/2026 a base do estimado são os últimos 365 dias; de 2027 em diante, o ano de 2026.</p>
   <div class="bar" style="margin:0 0 8px">
     <button type="button" id="prevDay" class="sec" title="anterior" aria-label="anterior">◀</button>
     <label class="f" id="pickDay">Data <input type="date" id="day"></label>
@@ -264,6 +264,7 @@ class EnergyPlannerView extends HTMLElement {
     this._seqDia = 0; this._diaTimer = null; this._dtDia = null;
     this.day = null;             // data escolhida no Acompanhamento; null = hoje (acompanha a virada)
     this.modo = 'dia';           // agrupamento do Acompanhamento: dia | mes | ano
+    this.Db = null; this._rb = null;   // base fixa (2027 em diante): dados e simulação em cache
     this._chart = null; this._echarts = null; this._ro = null; this._socOpt = null;
     this._page = 'acomp'; this._scroll = {};
     this._loadErr = null; this._pronto = false;
@@ -504,6 +505,7 @@ class EnergyPlannerView extends HTMLElement {
       for (const r of this._tabela) this.A[r.key] = r.key in vals ? vals[r.key] : this.V[r.key];
       this.V = {...this.A};
       this.aplicadoEm = res.aplicado_em || this.aplicadoEm;
+      this._renderToday();
       this._renderSeal();
       this.$('ov').hidden = true;
       this.$('status').textContent = 'Regras aplicadas.';
@@ -524,10 +526,11 @@ class EnergyPlannerView extends HTMLElement {
     const to = addDays(hoje, -1);                       // ontem = último dia completo
     let from = addDays(to, -(YEAR - 1));
     if (from < this.meta.min_date) from = this.meta.min_date;
-    this.from = from; this.to = to;
+    const base = periodoBase(hoje);                     // 2027+: o período padrão é a base, parada
+    this.from = base ? base.from : from; this.to = base ? base.to : to;
     this.$('from').min = this.$('to').min = this.meta.min_date;
     this.$('from').max = this.$('to').max = to;
-    this.$('from').value = from; this.$('to').value = to;
+    this.$('from').value = this.from; this.$('to').value = this.to;
   }
 
   // Passo de data só recarrega (debounce 250 ms); NÃO desenha antes da resposta (8b).
@@ -601,7 +604,7 @@ class EnergyPlannerView extends HTMLElement {
       args = {from: iv.ini, to: iv.fim};
     }
     try {
-      const res = await this._ws('planner_days', args);
+      const [res] = await Promise.all([this._ws('planner_days', args), this._carregaBase()]);
       if (seq !== this._seqDia) return;
       this.T = {today: res.today, days: res.days, modo, ancora: dia || res.today};
     } catch (err) {
@@ -615,6 +618,25 @@ class EnergyPlannerView extends HTMLElement {
     }
     this._fillPickers();
     this._renderToday();
+  }
+
+  async _carregaBase() {
+    const base = periodoBase(this._hoje);
+    if (!base || this.Db) return;
+    this.Db = await this._ws('planner_data', base);
+  }
+
+  // Simulação que dá o estimado do Acompanhamento. Até 2026 é a da tela do Planner; de 2027 em diante
+  // é a base fixa com as regras APLICADAS (datas e edições do Planner não mexem nela).
+  _ref() {
+    if (!periodoBase(this._hoje)) return {r: this.R, fixa: false};
+    if (!this.Db || !this.Db.n) return {r: null, fixa: true};
+    const regras = this._rulesForSim(this.A), chave = JSON.stringify(regras);
+    if (!this._rb || this._rb.chave !== chave || this._rb.D !== this.Db) {
+      const r = simulate(this.Db, regras);
+      this._rb = {chave, D: this.Db, r: r.invalid ? null : r};
+    }
+    return {r: this._rb.r, fixa: true};
   }
 
   _fillPickers() {
@@ -641,8 +663,8 @@ class EnergyPlannerView extends HTMLElement {
   }
 
   // Valores da tela -> regras do simulate(): porcentagens viram fração; folgas viram 1 + %/100.
-  _rulesForSim() {
-    const V = this.V, c = (k) => {
+  _rulesForSim(V = this.V) {
+    const c = (k) => {
       const s = this._spec[k];
       return Math.min(s.max, Math.max(s.min, V[k]));     // só para simular; o campo fora da faixa já foi marcado
     };
@@ -722,8 +744,7 @@ class EnergyPlannerView extends HTMLElement {
   }
 
   // Estimado por dia de um grupo, tirado da simulação (mesmos números da tabela Estatística).
-  _plano() {
-    const r = this.R;
+  _plano(r) {
     const socDia = gi => {
       if (!r || !r.days[gi]) return NaN;
       const peso = r.T[gi].reduce((a, t) => a + t[5], 0);
@@ -745,12 +766,12 @@ class EnergyPlannerView extends HTMLElement {
   _renderToday() {
     const T = this.T;
     if (!T) { this.$('today').innerHTML = ''; return; }
-    const r = this.R, {modo, ancora, days} = T;
+    const {r, fixa} = this._ref(), {modo, ancora, days} = T;
     const iv = intervalo(modo, ancora, T.today, this.meta.min_date);
-    const etaInv = this._spec.eficiencia_inversor ? this._rulesForSim().etaInv : 1;
-    const plano = this._plano();
+    const etaInv = this._spec.eficiencia_inversor ? this._rulesForSim(fixa ? this.A : this.V).etaInv : 1;
+    const plano = this._plano(r);
     const res = resumoDoPeriodo(days, etaInv, BANDS, GROUPS, plano,
-      (gi, bi, soc) => (r && r.days[gi] ? r.autonomia(gi, bi, soc) : NaN));
+      (gi, bi, soc) => (r && r.days[gi] ? r.autonomia(gi, bi, soc) : NaN), {media: modo !== 'dia'});
 
     // cabeçalho: um grupo (dia e mês) ou os grupos que o período atravessa (ano)
     const unico = res.grupos.length === 1 ? res.grupos[0] : null;
@@ -758,7 +779,7 @@ class EnergyPlannerView extends HTMLElement {
     const nDias = unico !== null && r ? r.days[unico] : 0;
     const titulo = unico === null
       ? `${res.grupos.map(gi => GROUPS[gi][1]).join(' + ')} <span>cada dia no grupo do seu mês</span>`
-      : `${GROUPS[unico][1]} <span>(${GROUPS[unico][2]}) · ${nDias} dias</span>`;
+      : `${GROUPS[unico][1]} <span>(${GROUPS[unico][2]}) · ${nDias} dias${fixa ? ' de 2026' : ''}</span>`;
 
     this.$('todayInfo').textContent = this._infoPeriodo(T, iv, res);
 
@@ -773,7 +794,7 @@ class EnergyPlannerView extends HTMLElement {
     };
     let body = '';
     BANDS.forEach(([l, h], bi) => { body += linha(`<b>${l}</b><span>${h}</span>`, res.faixas[bi], FAIXA_TR[bi]); });
-    body += linha(`<b>Σ</b><span>Total do ${MODOS.find(m => m[0] === modo)[1].toLowerCase()}</span>`, res.total, 'tot', true);
+    body += linha(`<b>Σ</b><span>${modo === 'dia' ? 'Total do dia' : `Média por dia do ${modo === 'mes' ? 'mês' : 'ano'}`}</span>`, res.total, 'tot', true);
 
     const head = `<th scope="col" class="${cls} grid">grid</th>` + ['casa', 'solar', 'injetado'].map(x => `<th scope="col" class="${cls}">${x}</th>`).join('') +
       `<th scope="col" class="${cls} soc">SOC</th><th scope="col" class="${cls}">autonomia</th>`;
@@ -783,7 +804,8 @@ class EnergyPlannerView extends HTMLElement {
     const val = this._validate();
     const semPlano = r ? res.grupos.filter(gi => !r.days[gi]).map(gi => GROUPS[gi][1]) : [];
     let msg = '';
-    if (this._loadErr) msg = `<div class="msg bad">Sem estimado: ${esc(this._loadErr)}</div>`;
+    if (fixa) msg = r ? '' : '<div class="msg bad">Sem estimado: a base de 2026 não pôde ser simulada.</div>';
+    else if (this._loadErr) msg = `<div class="msg bad">Sem estimado: ${esc(this._loadErr)}</div>`;
     else if (val.geral.length || Object.keys(val.campo).length) msg = '<div class="msg warn">Há regras inválidas na aba Planner.</div>';
     else if (semPlano.length) msg = `<div class="msg warn">O período escolhido no Planner não tem dias dos meses do grupo ${esc(semPlano.join(', '))}: sem estimado.</div>`;
     else if (this._dirtyKeys().length) msg = '<div class="msg warn">O estimado usa edições ainda não aplicadas da aba Planner.</div>';
@@ -803,7 +825,8 @@ class EnergyPlannerView extends HTMLElement {
       const faltam = d ? meiasHorasSemDado(d) : 0;
       if (faltam) info.push(`faltam ${faltam} meia(s) hora(s) de dados`);
     } else {
-      info.push(res.diasComDado ? `${res.diasComDado} dia(s) com dados` : 'sem dados');
+      info.push(res.diasComDado ? `média de ${res.diasComDado} dia(s)` : 'sem dados');
+      if (res.diasComDado && res.total.estado !== 'parcial' && T.days.some(d => d.date === T.today)) info.push('hoje fora da média');
       if (res.diasComSoc < res.diasComDado) info.push(`SOC real em ${res.diasComSoc} dia(s)`);
       if (deHoras) info.push(deHoras === T.days.length ? 'a partir de dados de hora em hora' : `${deHoras} dia(s) a partir de dados de hora em hora`);
     }
@@ -846,7 +869,7 @@ class EnergyPlannerView extends HTMLElement {
     const valor = v => (v === null || v === undefined || !Number.isFinite(v) ? '—'
       : `${br(v)}%${cap ? ` · ${br(v * cap / 100, 1)} kWh` : ''}`);
     const linha = (name, color, data, extra) => ({
-      name, type: 'line', data, smooth: true, smoothMonotone: 'x', connectNulls: false,
+      name, type: 'line', data, smooth: true, connectNulls: false,
       showSymbol: !dia, symbolSize: 8, itemStyle: {color}, lineStyle: {width: 2, color}, ...extra,
     });
     const eixo = {axisLine: {lineStyle: {color: COR.grade}}, axisLabel: {color: COR.eixo}, axisTick: {show: false}};

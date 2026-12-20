@@ -68,12 +68,15 @@ export function passo(modo, ancora, n) {
 
 const media = v => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
 
-// Real = soma dos dias (SOC e autonomia: média). Estimado = soma, sobre OS MESMOS dias, da média
-// por dia do grupo do mês de cada um (SOC e autonomia: média). Faixa que nenhum dia alcançou
+// Real = soma dos dias, ou média por dia com {media: true} (SOC e autonomia: sempre média). Estimado =
+// a mesma conta, sobre OS MESMOS dias, da média por dia do grupo do mês de cada um. Faixa que nenhum dia alcançou
 // ainda (futura) mostra o estimado de todos os dias pedidos.
 // plano = {faixa(gi, bi) -> {g,casa,s,x,soc,auto} | null, socDia(gi) -> % | NaN}
-export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal) {
-  const itens = dias.map(d => ({gi: grupoDaData(d.date, GROUPS), r: resumoDoDia(d, etaInv, BANDS)}));
+export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal, {media: porDia = false} = {}) {
+  // média por dia (mês/ano): o dia em andamento fica de fora enquanto houver dia encerrado
+  const fechados = dias.filter(d => d.ate_min >= 1440 && d.slots.some(Boolean));
+  const usados = porDia && fechados.length ? fechados : dias;
+  const itens = usados.map(d => ({gi: grupoDaData(d.date, GROUPS), r: resumoDoDia(d, etaInv, BANDS)}));
   const com = itens.filter(i => i.r.total.k > 0);
   const CAMPOS = ['g', 'casa', 's', 'x'];
 
@@ -81,9 +84,9 @@ export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal) {
     const tem = lista.filter(i => pega(i).k > 0);
     const real = {soc: null, auto: NaN}, est = {};
     for (const c of CAMPOS) {
-      real[c] = tem.length ? tem.reduce((a, i) => a + pega(i)[c], 0) : null;
+      real[c] = tem.length ? tem.reduce((a, i) => a + pega(i)[c], 0) / (porDia ? tem.length : 1) : null;
       const base = tem.length ? tem : lista;
-      est[c] = base.length ? base.reduce((a, i) => a + (planoDe(i.gi)?.[c] ?? NaN), 0) : NaN;
+      est[c] = base.length ? base.reduce((a, i) => a + (planoDe(i.gi)?.[c] ?? NaN), 0) / (porDia ? base.length : 1) : NaN;
     }
     const comSoc = tem.filter(i => pega(i).soc !== null);
     const soma = comSoc.reduce((a, i) => a + pega(i).soc * pega(i).nSoc, 0);
@@ -179,4 +182,9 @@ export function suavizar(pontos, meiaJanela) {
     for (let j = i - n; j <= i + n; j++) soma += pontos[j][1];
     return [x, soma / (2 * n + 1)];
   });
+}
+
+// A média histórica anda junto com o calendário até 31/12/2026; de 2027 em diante a base é 2026.
+export function periodoBase(hoje) {
+  return hoje >= '2027-01-01' ? {from: '2026-01-01', to: '2026-12-31'} : null;
 }

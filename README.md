@@ -66,9 +66,12 @@ Aba padrão: o que aconteceu num **dia, mês ou ano**, ao lado do estimado.
 - Botões **Dia / Mês / Ano**, ◀ ▶ (andam na unidade escolhida), seletor da data, **Hoje** e
   **Atualizar**. O dia e o mês correntes se atualizam a cada 5 min.
 - **Tabela** por faixa horária (**a**–**g** e total): grid, casa, solar, injetado, SOC, autonomia.
-  Cada célula traz o **real** (soma do período; SOC e autonomia são médias) e, entre parênteses, o
-  **estimado** para os mesmos dias: a média por dia da tabela Estatística do Planner no grupo do mês
-  de cada dia (mesmo período e mesmas regras da aba Planner). No ano, o cabeçalho junta os grupos.
+  Cada célula traz o **real** e, entre parênteses, o **estimado** para os mesmos dias: a média por dia
+  da tabela Estatística no grupo do mês de cada dia. No dia, kWh do dia; no mês e no ano, a **média
+  por dia** (o dia em andamento fica de fora). No ano, o cabeçalho junta os grupos.
+- **Base histórica**: até 31/12/2026 é o período da aba Planner (padrão: últimos 365 dias). De 2027
+  em diante é o ano de **2026**, com as regras aplicadas; mudar datas no Planner não altera o
+  Acompanhamento, e o período padrão do Planner passa a ser 2026.
 - **Gráfico de SOC**: estimado (amarelo, ao fundo) e real (azul). Dia: de 00:00 a 24:00, estimado de
   hora em hora (média do grupo), real a cada 5 min (linha suavizada; o balão mostra o medido).
   Mês: um ponto por dia. Ano: um ponto por mês.
