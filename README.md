@@ -74,7 +74,7 @@ Aba padrão: o que aconteceu num **dia, mês ou ano**, ao lado do estimado.
   Acompanhamento, e o período padrão do Planner passa a ser 2026.
 - **Gráfico de SOC**: estimado (amarelo, ao fundo) e real (azul). Dia: de 00:00 a 24:00, estimado de
   hora em hora (média do grupo), real a cada 5 min (linha suavizada; o balão mostra o medido).
-  Mês: um ponto por dia. Ano: um ponto por mês.
+  Mês e ano: o **dia médio** do período, de 00:00 a 24:00 (média de cada horário).
 - Fonte: estatísticas de 5 min; dias que o recorder já purgou, e o ano inteiro (menos hoje), usam as
   de 1 h (cada hora vale meia para cada meia hora). O SOC real só existe desde que o sensor passou a
   ter estatística.

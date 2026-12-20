@@ -838,10 +838,11 @@ class EnergyPlannerView extends HTMLElement {
     const T = this.T, el = this.$('socChart');
     if (!s || !T) { this._socOpt = null; if (this._chart) this._chart.clear(); return; }
     this._socOpt = this._socOption(s, T.modo);
+    this.$('socTitle').textContent = T.modo === 'dia' ? 'SOC da bateria' : 'SOC da bateria · dia médio';
     this.$('socNote').textContent = {
       dia: 'De 00:00 a 24:00. Estimado: média do grupo do mês, de hora em hora. Real: o medido no dia, a cada 5 min (ou de hora em hora em dias antigos).',
-      mes: 'Média de cada dia do mês. Estimado: a média diária do grupo do mês.',
-      ano: 'Média de cada mês do ano. Estimado: a média diária do grupo de cada mês.',
+      mes: 'Um dia médio do mês, de 00:00 a 24:00. Estimado: a curva do grupo do mês. Real: a média, em cada horário, dos dias com SOC.',
+      ano: 'Um dia médio do ano, de 00:00 a 24:00. Estimado: as curvas dos grupos, pesadas pelos dias com SOC. Real: a média desses dias em cada horário.',
     }[T.modo];
     if (!this._echarts) {
       try { this._echarts = await import('./echarts.esm.min.js'); }
@@ -863,14 +864,13 @@ class EnergyPlannerView extends HTMLElement {
   }
 
   _socOption(s, modo) {
-    const dia = modo === 'dia';
     const cap = this._spec.capacidade ? this._rulesForSim().cap : null;
     const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');
     const valor = v => (v === null || v === undefined || !Number.isFinite(v) ? '—'
       : `${br(v)}%${cap ? ` · ${br(v * cap / 100, 1)} kWh` : ''}`);
     const linha = (name, color, data, extra) => ({
       name, type: 'line', data, smooth: true, connectNulls: false,
-      showSymbol: !dia, symbolSize: 8, itemStyle: {color}, lineStyle: {width: 2, color}, ...extra,
+      showSymbol: false, symbolSize: 8, itemStyle: {color}, lineStyle: {width: 2, color}, ...extra,
     });
     const eixo = {axisLine: {lineStyle: {color: COR.grade}}, axisLabel: {color: COR.eixo}, axisTick: {show: false}};
     return {
@@ -882,30 +882,19 @@ class EnergyPlannerView extends HTMLElement {
         axisPointer: {type: 'line', lineStyle: {color: COR.eixo}},
         formatter: ps => {
           if (!ps.length) return '';
-          let titulo, est, real;
-          if (dia) {
-            const x = ps[0].axisValue;
-            titulo = hhmm(x);
-            est = valorEm(s.estimado, x);
-            real = valorEm(s.real, x, 90);
-          } else {
-            const i = ps[0].dataIndex;
-            titulo = modo === 'mes' ? `dia ${s.categorias[i]}` : s.categorias[i];
-            est = s.estimado[i]; real = s.real[i];
-          }
+          const x = ps[0].axisValue;
+          const titulo = hhmm(x), est = valorEm(s.estimado, x), real = valorEm(s.real, x, 90);
           const ponto = cor => `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${cor};margin-right:6px"></span>`;
           return `${titulo}<br>${ponto(COR.real)}Real <b>${valor(real)}</b><br>${ponto(COR.est)}Estimado <b>${valor(est)}</b>`;
         },
       },
-      xAxis: dia
-        ? {type: 'value', min: 0, max: 1440, interval: this.$('socChart').clientWidth < 600 ? 360 : 180, ...eixo,
-           axisLabel: {color: COR.eixo, formatter: hhmm}, splitLine: {show: false}}
-        : {type: 'category', data: s.categorias, boundaryGap: false, ...eixo},
+      xAxis: {type: 'value', min: 0, max: 1440, interval: this.$('socChart').clientWidth < 600 ? 360 : 180, ...eixo,
+              axisLabel: {color: COR.eixo, formatter: hhmm}, splitLine: {show: false}},
       yAxis: {type: 'value', min: 0, max: 100, interval: 25, axisLabel: {color: COR.eixo, formatter: '{value}%'},
               splitLine: {lineStyle: {color: COR.grade}}},
       series: [
         linha('Estimado', COR.est, s.estimado, {z: 2, areaStyle: {color: COR.est, opacity: 0.14}}),
-        linha('Real', COR.real, dia ? suavizar(s.real, 10) : s.real, {z: 3}),
+        linha('Real', COR.real, modo === 'dia' ? suavizar(s.real, 10) : s.real, {z: 3}),
       ],
     };
   }

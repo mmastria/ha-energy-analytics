@@ -128,30 +128,25 @@ export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal, {m
 
 /* ---------- curvas de SOC ---------- */
 
-// curvas = {socHora[gi][25], socDia(gi)} do estimado. Dia: pontos [minuto, %]; mês/ano: um valor
-// por dia/mês do período INTEIRO (o estimado existe sempre; o real só onde houve medição).
+// curvas = {socHora[gi][25]} do estimado. As duas séries são sempre um dia, de 00:00 a 24:00, em
+// pontos [minuto, %]. Mês e ano: o DIA MÉDIO do período (a média por dia do grupo do mês é uma
+// reta se desenhada dia a dia).
 export function seriesSoc(modo, ancora, dias, curvas, GROUPS) {
-  const [a, m] = partes(ancora);
   const num = v => (Number.isFinite(v) ? v : null);
+  const daHora = gis => Array.from({length: 25}, (_, h) => [h * 60, num(media(gis.map(gi => curvas.socHora[gi][h])))]);
   if (modo === 'dia') {
-    const c = curvas && curvas.socHora[grupoDaData(ancora, GROUPS)];
-    return {estimado: c ? c.map((v, h) => [h * 60, num(v)]) : [], real: (dias[0] && dias[0].soc) || []};
+    return {estimado: curvas ? daHora([grupoDaData(ancora, GROUPS)]) : [], real: (dias[0] && dias[0].soc) || []};
   }
-  const socDoDia = d => {
-    const v = d.slots.filter(s => s && s[5] !== null).map(s => s[5]);
-    return media(v);
-  };
-  const porDia = new Map(dias.map(d => [d.date, socDoDia(d)]));
-  const est = iso => (curvas ? num(curvas.socDia(grupoDaData(iso, GROUPS))) : null);
-  if (modo === 'mes') {
-    const datas = Array.from({length: diasNoMes(a, m)}, (_, k) => isoDe(a, m, k + 1));
-    return {categorias: datas.map(x => x.slice(8, 10)), estimado: datas.map(est), real: datas.map(x => porDia.get(x) ?? null)};
-  }
-  const meses = Array.from({length: 12}, (_, k) => isoDe(a, k, 1).slice(0, 7));
+  // os mesmos dias da tabela: encerrados (o em andamento só se não houver outro)
+  const comDado = dias.filter(d => d.slots.some(Boolean));
+  const fechados = comDado.filter(d => d.ate_min >= 1440);
+  const usados = fechados.length ? fechados : comDado;
+  const comSoc = usados.filter(d => d.slots.some(x => x && x[5] !== null));
+  const base = comSoc.length ? comSoc : (usados.length ? usados : dias);
   return {
-    categorias: MESES.map(n => n.slice(0, 3)),
-    estimado: meses.map(x => est(x + '-01')),
-    real: meses.map(x => media([...porDia].filter(([d, v]) => d.startsWith(x) && v !== null).map(([, v]) => v))),
+    estimado: curvas && base.length ? daHora(base.map(d => grupoDaData(d.date, GROUPS))) : [],
+    real: comSoc.length ? Array.from({length: 48}, (_, k) =>
+      [k * 30 + 15, media(comSoc.map(d => d.slots[k]?.[5]).filter(v => v !== null && v !== undefined))]) : [],
   };
 }
 

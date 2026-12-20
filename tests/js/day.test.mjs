@@ -149,21 +149,23 @@ test('curva do dia: estimado de hora em hora e real nos pontos medidos', () => {
   assert.deepEqual(s.real, [[2.5, 50], [7.5, 51]]);
 });
 
-test('curva do mês tem um ponto por dia do mês inteiro', () => {
-  const dias = [diaDe('2026-12-01', 1440, [0, 0, 0, 0, 0, 40])];
+test('mês e ano mostram o dia médio: estimado de 00:00 a 24:00 e real por meia hora', () => {
+  const dias = [diaDe('2026-12-01', 1440, [0, 0, 0, 0, 0, 40]), diaDe('2026-12-02', 1440, [0, 0, 0, 0, 0, 60]),
+    diaDe('2026-12-03', 600, [0, 0, 0, 0, 0, 99])];
   const s = seriesSoc('mes', '2026-12-19', dias, {socHora, socDia: PLANO.socDia}, GROUPS);
-  assert.equal(s.categorias.length, 31);
-  assert.deepEqual(s.real.slice(0, 2), [40, null]);
-  assert.equal(s.estimado[30], 10);
+  assert.equal(s.estimado.length, 25);
+  assert.deepEqual(s.estimado[5], [300, 5]);
+  assert.equal(s.real.length, 48);
+  assert.deepEqual(s.real[0], [15, 50]);          // o dia em andamento fica fora
+  assert.deepEqual(s.real[47], [1425, 50]);
 });
 
-test('curva do ano tem um ponto por mês, com o estimado do grupo de cada um', () => {
-  const dias = [diaDe('2026-11-20', 1440, [0, 0, 0, 0, 0, 60]), diaDe('2026-11-21', 1440, [0, 0, 0, 0, 0, 80])];
+test('no ano o estimado pesa cada grupo pelos dias que têm SOC', () => {
+  const dias = [diaDe('2026-12-01', 1440, [0, 0, 0, 0, 0, 60]), diaDe('2026-11-20', 1440, [0, 0, 0, 0, 0, 80]),
+    diaDe('2026-03-01', 1440, [0, 0, 0, 0, 0, null])];
   const s = seriesSoc('ano', '2026-12-19', dias, {socHora, socDia: PLANO.socDia}, GROUPS);
-  assert.equal(s.categorias.length, 12);
-  assert.equal(s.real[10], 70);
-  assert.equal(s.real[0], null);
-  assert.deepEqual([s.estimado[0], s.estimado[2], s.estimado[3]], [10, 20, 30]);
+  assert.deepEqual(s.estimado[1], [60, 11]);      // média de alto (1) e baixo (21); médio sem SOC
+  assert.deepEqual(s.real[0], [15, 70]);
 });
 
 test('valorEm interpola dentro da curva e devolve null fora dela', () => {
