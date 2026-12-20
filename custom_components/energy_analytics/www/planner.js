@@ -12,7 +12,7 @@
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -132,6 +132,7 @@ const STYLE = `
   .seg button:last-child{border-radius:0 6px 6px 0}
   .seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#04202e}
   #socChart{height:340px;width:100%}
+  label.opt{display:inline-flex;align-items:center;gap:8px;margin:0 0 8px;cursor:pointer}
   .leg{display:flex;gap:18px;margin:8px 0;color:var(--fg-dim);font-size:12px}
   .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid var(--divider)}
   .kyear{font-size:15px;margin:12px 0}
@@ -177,7 +178,8 @@ const TEMPLATE = `
   <div class="leg"><span><i style="background:transparent"></i>Fora de ponta</span><span><i style="background:#ffdf5c"></i>Intermediário (d, f)</span><span><i style="background:#f79a93"></i>Ponta (e)</span></div>
   <h2 id="socTitle">SOC da bateria</h2>
   <p class="dim" id="socNote"></p>
-  <div class="card"><div id="socChart" role="img" aria-label="Gráfico do SOC real e estimado"></div></div>
+  <label class="opt"><input type="checkbox" id="verGrid"> Mostrar grid (kWh por hora, eixo à direita)</label>
+  <div class="card"><div id="socChart" role="img" aria-label="Gráfico do SOC real e estimado, com o grid opcional"></div></div>
 </section>
 <section id="pagePlanner" hidden>
   <h1>Energia por faixa horária com as regras da bateria</h1>
@@ -264,6 +266,7 @@ class EnergyPlannerView extends HTMLElement {
     this._seqDia = 0; this._diaTimer = null; this._dtDia = null;
     this.day = null;             // data escolhida no Acompanhamento; null = hoje (acompanha a virada)
     this.modo = 'dia';           // agrupamento do Acompanhamento: dia | mes | ano
+    this.verGrid = false; this._socSeries = null;   // linhas do grid no gráfico: desligadas ao abrir
     this.Db = null; this._rb = null;   // base fixa (2027 em diante): dados e simulação em cache
     this._chart = null; this._echarts = null; this._ro = null; this._socOpt = null;
     this._page = 'acomp'; this._scroll = {};
@@ -329,6 +332,7 @@ class EnergyPlannerView extends HTMLElement {
 
   /* ---------- eventos ------------------------------------------------------------------------ */
   _wire() {
+    this.$('verGrid').addEventListener('change', e => { this.verGrid = e.target.checked; this._drawSoc(this._socSeries); });
     this.$('from').addEventListener('change', () => this._datesChanged());
     this.$('to').addEventListener('change', () => this._datesChanged());
     this.$('apply').addEventListener('click', () => this._openDialog());
@@ -751,7 +755,7 @@ class EnergyPlannerView extends HTMLElement {
     };
     return {
       socDia,
-      socHora: r ? r.socHora.map((c, gi) => (r.days[gi] ? c : c.map(() => NaN))) : null,
+      gridHora: r && r.gridHora, socHora: r ? r.socHora.map((c, gi) => (r.days[gi] ? c : c.map(() => NaN))) : null,
       faixa: (gi, bi) => {
         const n = r ? r.days[gi] : 0;
         if (!n || !r.T[gi][bi][5]) return null;
@@ -834,6 +838,7 @@ class EnergyPlannerView extends HTMLElement {
 
   /* ---------- gráfico de SOC ----------------------------------------------------------------- */
   async _drawSoc(s) {
+    this._socSeries = s;
     const T = this.T, el = this.$('socChart');
     if (!s || !T) { this._socOpt = null; if (this._chart) this._chart.clear(); return; }
     this._socOpt = this._socOption(s, T.modo);
@@ -872,11 +877,16 @@ class EnergyPlannerView extends HTMLElement {
       name, type: 'line', data, smooth: true, connectNulls: false,
       showSymbol: false, symbolSize: 8, itemStyle: {color}, lineStyle: {width: 2, color}, ...extra,
     });
+    const grid = this.verGrid;
+    const kwh = v => (v === null || v === undefined || !Number.isFinite(v) ? '—' : `${br(v, 2)} kWh`);
+    // grid: mesmas cores do SOC (estimado e real), finas e tracejadas, no eixo da direita
+    const fina = (name, color, data) => linha(name, color, data,
+      {yAxisIndex: 1, z: 4, smooth: 0.3, lineStyle: {width: 1.5, color, type: 'dashed'}});
     const eixo = {axisLine: {lineStyle: {color: COR.grade}}, axisLabel: {color: COR.eixo}, axisTick: {show: false}};
     return {
       animation: false,
-      grid: {left: 48, right: 24, top: 40, bottom: 32},
-      legend: {top: 8, textStyle: {color: COR.texto}, data: ['Estimado', 'Real']},
+      grid: {left: 48, right: grid ? 56 : 24, top: 40, bottom: 32},
+      legend: {top: 8, textStyle: {color: COR.texto}, data: ['Estimado', 'Real', ...(grid ? ['Grid estimado', 'Grid real'] : [])]},
       tooltip: {
         trigger: 'axis', backgroundColor: COR.caixa, borderColor: COR.grade, textStyle: {color: COR.texto},
         axisPointer: {type: 'line', lineStyle: {color: COR.eixo}},
@@ -885,16 +895,20 @@ class EnergyPlannerView extends HTMLElement {
           const x = ps[0].axisValue;
           const titulo = hhmm(x), est = valorEm(s.estimado, x), real = valorEm(s.real, x, 90);
           const ponto = cor => `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${cor};margin-right:6px"></span>`;
-          return `${titulo}<br>${ponto(COR.real)}Real <b>${valor(real)}</b><br>${ponto(corEst)}Estimado <b>${valor(est)}</b>`;
+          return `${titulo}<br>${ponto(COR.real)}Real <b>${valor(real)}</b><br>${ponto(corEst)}Estimado <b>${valor(est)}</b>`
+            + (grid ? `<br>${ponto(COR.real)}Grid real <b>${kwh(valorEm(s.gridReal, x, 45))}</b><br>${ponto(corEst)}Grid estimado <b>${kwh(valorEm(s.gridEstimado, x, 45))}</b>` : '');
         },
       },
       xAxis: {type: 'value', min: 0, max: 1440, interval: this.$('socChart').clientWidth < 600 ? 360 : 180, ...eixo,
               axisLabel: {color: COR.eixo, formatter: hhmm}, splitLine: {show: false}},
-      yAxis: {type: 'value', min: 0, max: 100, interval: 25, axisLabel: {color: COR.eixo, formatter: '{value}%'},
-              splitLine: {lineStyle: {color: COR.grade}}},
+      yAxis: [{type: 'value', min: 0, max: 100, interval: 25, axisLabel: {color: COR.eixo, formatter: '{value}%'},
+               splitLine: {lineStyle: {color: COR.grade}}},
+              {type: 'value', show: grid, ...faixaEixo([s.gridEstimado, s.gridReal]), splitLine: {show: false},
+               axisLabel: {color: COR.eixo, formatter: v => br(v, 1)}, name: 'kWh', nameTextStyle: {color: COR.eixo}}],
       series: [
         linha('Estimado', corEst, s.estimado, {z: 2, areaStyle: {color: corEst, opacity: 0.14}}),
         linha('Real', COR.real, modo === 'dia' ? suavizar(s.real, 10) : s.real, {z: 3, lineStyle: {width: 3, color: COR.real}}),
+        ...(grid ? [fina('Grid estimado', corEst, s.gridEstimado), fina('Grid real', COR.real, s.gridReal)] : []),
       ],
     };
   }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado } from '../../custom_components/energy_analytics/www/planner_day.js';
+import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo } from '../../custom_components/energy_analytics/www/planner_day.js';
 import { simulate, BANDS, GROUPS } from '../../custom_components/energy_analytics/www/planner_sim.js';
 import { criarDados, regras } from './fixture_sintetica.mjs';
 
@@ -142,7 +142,7 @@ test('sem estimado para o grupo de um dos dias, o total estimado fica vazio', ()
 const socHora = [0, 1, 2].map(gi => Array.from({length: 25}, (_, h) => gi * 10 + h));
 
 test('curva do dia: estimado de hora em hora e real nos pontos medidos', () => {
-  const s = seriesSoc('dia', '2026-12-19', [{date: '2026-12-19', soc: [[2.5, 50], [7.5, 51]]}], {socHora, socDia: PLANO.socDia}, GROUPS);
+  const s = seriesSoc('dia', '2026-12-19', [{date: '2026-12-19', slots: [], soc: [[2.5, 50], [7.5, 51]]}], {socHora, socDia: PLANO.socDia}, GROUPS);
   assert.equal(s.estimado.length, 25);
   assert.deepEqual(s.estimado[1], [60, 1]);
   assert.deepEqual(s.estimado[24], [1440, 24]);
@@ -227,4 +227,25 @@ test('a cor do estimado segue o grupo do mês no dia e no mês; no ano não há 
   assert.equal(grupoDoEstimado('mes', '2026-07-01', GROUPS), 'medio');
   assert.equal(grupoDoEstimado('mes', '2026-10-31', GROUPS), 'baixo');
   assert.equal(grupoDoEstimado('ano', '2026-12-20', GROUPS), null);
+});
+
+test('grid por hora: estimado do grupo e real somando as duas meias horas', () => {
+  const gridHora = [0, 1, 2].map(gi => Array.from({length: 24}, (_, h) => gi + h / 100));
+  const hoje = diaDe('2026-12-02', 90, [1, 0, 0, 0, 0, 40]);
+  const s = seriesSoc('dia', '2026-12-02', [hoje], {socHora, gridHora}, GROUPS);
+  assert.equal(s.gridEstimado.length, 24);
+  assert.deepEqual(s.gridEstimado[5], [330, 0.05]);
+  assert.deepEqual(s.gridReal, [[30, 2]]);                 // a hora incompleta fica fora
+  const m = seriesSoc('mes', '2026-12-19', [diaDe('2026-12-01', 1440, [1, 0, 0, 0, 0, 40]),
+    diaDe('2026-12-02', 1440, [2, 0, 0, 0, 0, 40])], {socHora, gridHora}, GROUPS);
+  assert.equal(m.gridReal.length, 24);
+  assert.deepEqual(m.gridReal[0], [30, 3]);                // média de 2 e 4 kWh
+});
+
+test('o eixo do grid abraça os dados com folga dos dois lados', () => {
+  assert.deepEqual(faixaEixo([[[0, 1.2], [60, 2.8]], [[0, 2]]]), {min: 0.5, max: 3.5, interval: 0.5});
+  const perto0 = faixaEixo([[[0, 0], [60, 0.3]]]);
+  assert.equal(perto0.min, 0);                             // nunca negativo
+  assert.ok(perto0.max > 0.3);
+  assert.deepEqual(faixaEixo([[]]), {min: 0, max: 1, interval: 0.2});
 });

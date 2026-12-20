@@ -134,8 +134,17 @@ export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal, {m
 export function seriesSoc(modo, ancora, dias, curvas, GROUPS) {
   const num = v => (Number.isFinite(v) ? v : null);
   const daHora = gis => Array.from({length: 25}, (_, h) => [h * 60, num(media(gis.map(gi => curvas.socHora[gi][h])))]);
+  // grid: kWh por hora, marcado no meio da hora
+  const gridDaHora = gis => (curvas && curvas.gridHora && gis.length
+    ? Array.from({length: 24}, (_, h) => [h * 60 + 30, num(media(gis.map(gi => curvas.gridHora[gi][h])))]) : []);
+  const gridMedido = lista => Array.from({length: 24}, (_, h) => {
+    const v = lista.filter(d => d.slots[2 * h] && d.slots[2 * h + 1]).map(d => d.slots[2 * h][0] + d.slots[2 * h + 1][0]);
+    return [h * 60 + 30, num(media(v))];
+  }).filter(p => p[1] !== null);
   if (modo === 'dia') {
-    return {estimado: curvas ? daHora([grupoDaData(ancora, GROUPS)]) : [], real: (dias[0] && dias[0].soc) || []};
+    const gi = grupoDaData(ancora, GROUPS);
+    return {estimado: curvas ? daHora([gi]) : [], real: (dias[0] && dias[0].soc) || [],
+      gridEstimado: gridDaHora([gi]), gridReal: gridMedido(dias)};
   }
   // os mesmos dias da tabela: encerrados (o em andamento só se não houver outro)
   const comDado = dias.filter(d => d.slots.some(Boolean));
@@ -147,6 +156,8 @@ export function seriesSoc(modo, ancora, dias, curvas, GROUPS) {
     estimado: curvas && base.length ? daHora(base.map(d => grupoDaData(d.date, GROUPS))) : [],
     real: comSoc.length ? Array.from({length: 48}, (_, k) =>
       [k * 30 + 15, media(comSoc.map(d => d.slots[k]?.[5]).filter(v => v !== null && v !== undefined))]) : [],
+    gridEstimado: gridDaHora((usados.length ? usados : dias).map(d => grupoDaData(d.date, GROUPS))),
+    gridReal: gridMedido(usados),
   };
 }
 
@@ -187,4 +198,16 @@ export function periodoBase(hoje) {
 // Grupo cuja cor vai na linha do estimado; no ano (mistura dos grupos) não há um só.
 export function grupoDoEstimado(modo, ancora, GROUPS) {
   return modo === 'ano' ? null : GROUPS[grupoDaData(ancora, GROUPS)][0];
+}
+
+// Faixa do eixo do grid: do menor ao maior valor das séries, com folga (25% da amplitude) dos dois
+// lados, arredondada ao passo do eixo. Nunca começa abaixo de zero.
+export function faixaEixo(series) {
+  const v = series.flat().map(p => p[1]).filter(Number.isFinite);
+  if (!v.length) return {min: 0, max: 1, interval: 0.2};
+  const lo = Math.min(...v), hi = Math.max(...v), folga = Math.max((hi - lo) * 0.25, 0.1);
+  const interval = [0.1, 0.2, 0.5, 1, 2, 5, 10].find(x => (hi - lo + 2 * folga) / x <= 7) || 20;
+  const arred = x => Math.round(x * 100) / 100;
+  return {min: arred(Math.max(0, Math.floor((lo - folga) / interval) * interval)),
+          max: arred(Math.ceil((hi + folga) / interval) * interval), interval};
 }

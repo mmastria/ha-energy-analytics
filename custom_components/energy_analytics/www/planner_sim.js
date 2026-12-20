@@ -5,7 +5,8 @@
 //  - SOC mínimo >= SOC meta => retorna {invalid:true, motivo} sem simular (a UI mostra o aviso).
 //  - Saídas extras (aditivas): socEnd (SOC final, %), disByHour (descarga total por hora do dia, kWh)
 //    autonomia(grupo, faixa, SOC %) -> horas, a mesma conta de `auto`, usada no SOC real;
-//    e socHora[grupo][0..24] = SOC médio (%) na virada de cada hora (curva estimada do Acompanhamento).
+//    e socHora[grupo][0..24] = SOC médio (%) na virada de cada hora (curva estimada do Acompanhamento);
+//    e gridHora[grupo][0..23] = grid médio (kWh) de cada hora do dia.
 export const BANDS=[['a','00:00 – 09:00',0],['b','09:00 – 12:00',9],['c','12:00 – 16:30',12],['d','16:30 – 17:30',16.5],['e','17:30 – 20:30',17.5],['f','20:30 – 21:30',20.5],['g','21:30 – 00:00',21.5]];
 const W=[{0:1,1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1},{9:1,10:1,11:1},{12:1,13:1,14:1,15:1,16:.5},{16:.5,17:.5},{17:.5,18:1,19:1,20:.5},{20:.5,21:.5},{21:.5,22:1,23:1}];
 export const GROUPS=[['alto','Alto','dez, jan, fev, jun',[12,1,2,6]],['medio','Médio','mar, jul',[3,7]],['baixo','Baixo','abr, mai, ago, set, out, nov',[4,5,8,9,10,11]]];
@@ -35,6 +36,7 @@ export function simulate(D,R0){
   // acumuladores: [grupo][faixa][grid,casa,solar,injetado,socW,w]
   const T=[0,1,2].map(()=>BANDS.map(()=>[0,0,0,0,0,0]));
   const socHora=[0,1,2].map(()=>new Array(25).fill(0));
+  const gridHora=[0,1,2].map(()=>new Array(24).fill(0));
   const days=[0,0,0], rsC=hasCost?[0,0,0]:null, rsB=hasCost?[0,0,0]:null, dec=hasCost?{c:0,b:0,n:0}:null, disByHour=new Array(24).fill(0);
   const sunList=[];let soc=R.socMax, chg=0, dis=0, minSoc=100, fullBy=[0,0,0], sumSunSoc=[0,0,0];
   const Sd=[],Fhd=[];
@@ -75,6 +77,7 @@ export function simulate(D,R0){
       chg+=cN;dis+=bN;disByHour[h]+=bN;minSoc=Math.min(minSoc,soc);
       const sa=(st+soc)/2;
       socHora[gi][h]+=st; if(h===23)socHora[gi][24]+=soc;
+      gridHora[gi][h]+=g;
       for(let bi=0;bi<7;bi++){const w=W[bi][h];if(!w)continue;const t=T[gi][bi];t[0]+=w*g;t[1]+=w*L;t[2]+=w*s;t[3]+=w*x;t[4]+=w*sa;t[5]+=w;
         if(hasCost){const pc=cf[2]*(R.tar[util?POSTO[bi]:'fp']);
         const eC=w*(g*cf[0]*(cf[2]+cf[4])-x*cf[1]*(cf[3]+cf[5]));
@@ -89,5 +92,6 @@ export function simulate(D,R0){
     return hrs};
   const auto=T.map((rows,gi)=>rows.map((t,bi)=>{const so=t[4]/t[5];return {soc:so,h:autonomia(gi,bi,so)}}));
   socHora.forEach((c,gi)=>{for(let h=0;h<=24;h++)c[h]/=days[gi]||1});
-  return {sunList,socHora,T,days,rsC,rsB,dec,auto,autonomia,chg,dis,minSoc,fullBy,sunSoc:sumSunSoc.map((x,i)=>x/days[i]),sr,fixed:hasCost?(D.fixed??null):null,socEnd:soc,disByHour};
+  gridHora.forEach((c,gi)=>{for(let h=0;h<24;h++)c[h]/=days[gi]||1});
+  return {sunList,socHora,gridHora,T,days,rsC,rsB,dec,auto,autonomia,chg,dis,minSoc,fullBy,sunSoc:sumSunSoc.map((x,i)=>x/days[i]),sr,fixed:hasCost?(D.fixed??null):null,socEnd:soc,disByHour};
 }

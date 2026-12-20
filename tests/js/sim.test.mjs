@@ -114,3 +114,12 @@ test('todos os meses sem solar também não produzem NaN nos grupos com dados', 
   const r = simulate(D, regras());
   assert.deepEqual(naoVaziosComNaN(r), []);
 });
+
+test('gridHora reparte por hora o mesmo grid da tabela', () => {
+  const r = simulate(criarDados(), regras());
+  r.gridHora.forEach((horas, gi) => {
+    assert.equal(horas.length, 24);
+    const faixas = r.T[gi].reduce((a, t) => a + t[0], 0) / (r.days[gi] || 1);
+    assert.ok(Math.abs(horas.reduce((a, b) => a + b, 0) - faixas) < 1e-9);
+  });
+});
