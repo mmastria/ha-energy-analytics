@@ -880,13 +880,13 @@ class EnergyPlannerView extends HTMLElement {
     });
     const grid = this.verGrid;
     const kwh = v => (v === null || v === undefined || !Number.isFinite(v) ? '—' : `${br(v, 2)} kWh`);
-    // grid: duas cores próprias, linhas contínuas e finas, no eixo da direita
+    // grid: duas cores próprias, tracejadas e finas, no eixo da direita
     const fina = (name, color, data) => linha(name, color, data,
-      {yAxisIndex: 1, z: 4, smooth: 0.3, lineStyle: {width: 1, color}});
+      {yAxisIndex: 1, z: 4, smooth: 0.3, lineStyle: {width: 1.5, color, type: 'dashed'}});
     const eixo = {axisLine: {lineStyle: {color: COR.grade}}, axisLabel: {color: COR.eixo}, axisTick: {show: false}};
     return {
       animation: false,
-      grid: {left: 48, right: grid ? 56 : 24, top: 40, bottom: 32},
+      grid: {left: 48, right: 56, top: 40, bottom: 32},
       legend: {top: 8, textStyle: {color: COR.texto}, data: ['Estimado', 'Real', ...(grid ? ['Grid estimado', 'Grid real'] : [])]},
       tooltip: {
         trigger: 'axis', backgroundColor: COR.caixa, borderColor: COR.grade, textStyle: {color: COR.texto},

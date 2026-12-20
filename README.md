@@ -77,7 +77,7 @@ Aba padrão: o que aconteceu num **dia, mês ou ano**, ao lado do estimado.
   Mês e ano: o **dia médio** do período, de 00:00 a 24:00 (média de cada horário).
   A linha do estimado usa a cor do grupo (Alto, Médio, Baixo) no dia e no mês; no ano, âmbar.
   **Mostrar grid** (desligado ao abrir) sobrepõe o grid estimado e o real em kWh por hora, com eixo
-  próprio à direita, ajustado ao mínimo e máximo do período: linhas finas e contínuas, magenta (real) e branca (estimado).
+  próprio à direita, ajustado ao mínimo e máximo do período: linhas finas e tracejadas, magenta (real) e branca (estimado).
 - Fonte: estatísticas de 5 min; dias que o recorder já purgou, e o ano inteiro (menos hoje), usam as
   de 1 h (cada hora vale meia para cada meia hora). O SOC real só existe desde que o sensor passou a
   ter estatística.
