@@ -69,7 +69,7 @@ Primeira aba e padrão. Tema escuro do painel; textos em português. Seções, d
    também recusa).
 3. **Período** — padrão: os últimos 365 dias completos, até ontem; De/Até com piso em 01/01/2024 e
    teto de 366 dias.
-4. **Todos os dias** — tabela principal por faixa horária (kWh com média diária, R$ convencional e
+4. **Estatística** — tabela principal por faixa horária (kWh com média diária, R$ convencional e
    Branca, SOC, autonomia).
 5. **Estimado base anual** — sem e com custo variável, e a diferença.
 6. **Contas da EDP** — referência, período, kWh, total, origem (XML/PDF) e validação. **Enviar

@@ -161,7 +161,7 @@ const TEMPLATE = `
   </div>
   <div id="loadMsg"></div>
 
-  <h2>Todos os dias</h2>
+  <h2>Estatística</h2>
   <p class="dim">Somas em kWh no período e, entre parênteses, a média por dia. <b>SOC</b> é a carga média da bateria na faixa; <b>autonomia</b> é quanto tempo ela sustentaria os circuitos de backup se faltasse energia no início da faixa.</p>
   <div class="card"><table class="main" id="main"></table></div>
   <div class="leg"><span><i style="background:transparent"></i>Fora de ponta</span><span><i style="background:#ffdf5c"></i>Intermediário (d, f)</span><span><i style="background:#f79a93"></i>Ponta (e)</span></div>
