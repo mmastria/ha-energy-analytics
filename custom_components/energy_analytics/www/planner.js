@@ -179,7 +179,7 @@ const TEMPLATE = `
   <div class="leg"><span><i style="background:transparent"></i>Fora de ponta</span><span><i style="background:#ffdf5c"></i>Intermediário (d, f)</span><span><i style="background:#f79a93"></i>Ponta (e)</span></div>
   <h2 id="socTitle">SOC da bateria</h2>
   <p class="dim" id="socNote"></p>
-  <label class="opt"><input type="checkbox" id="verGrid"> Mostrar grid (kWh por hora, eixo à direita)</label>
+  <label class="opt"><input type="checkbox" id="verGrid" checked> Mostrar grid (kWh por hora, eixo à direita)</label>
   <div class="card"><div id="socChart" role="img" aria-label="Gráfico do SOC real e estimado, com o grid opcional"></div></div>
 </section>
 <section id="pagePlanner" hidden>
@@ -267,7 +267,7 @@ class EnergyPlannerView extends HTMLElement {
     this._seqDia = 0; this._diaTimer = null; this._dtDia = null;
     this.day = null;             // data escolhida no Acompanhamento; null = hoje (acompanha a virada)
     this.modo = 'dia';           // agrupamento do Acompanhamento: dia | mes | ano
-    this.verGrid = false; this._socSeries = null;   // linhas do grid no gráfico: desligadas ao abrir
+    this.verGrid = true; this._socSeries = null;   // linhas do grid no gráfico: ligadas ao abrir
     this.Db = null; this._rb = null;   // base fixa (2027 em diante): dados e simulação em cache
     this._chart = null; this._echarts = null; this._ro = null; this._socOpt = null;
     this._page = 'acomp'; this._scroll = {};
