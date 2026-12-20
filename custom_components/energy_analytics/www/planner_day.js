@@ -1,4 +1,4 @@
-// Resumo do dia REAL por faixa horária, a partir do payload de planner_today:
+// Resumo do dia REAL por faixa horária, a partir do payload de planner_day:
 // {date, ate_min, slots: [48 x (null | [rede, injetado, solar, carga, descarga, soc|null])]}.
 // Slots de 30 min: toda fronteira de faixa (16:30, 17:30, ...) cai numa fronteira de slot.
 // BANDS e GROUPS vêm de planner_sim.js por parâmetro (um import estático perderia o ?v= do cache).
@@ -27,4 +27,15 @@ export function resumoDoDia(dia, etaInv, BANDS) {
   const ate = dia.ate_min;
   const faixas = BANDS.map((b, i) => somar(dia.slots, b[2] * 2, i + 1 < BANDS.length ? BANDS[i + 1][2] * 2 : 48, ate, etaInv));
   return {faixas, total: somar(dia.slots, 0, 48, ate, etaInv)};
+}
+
+// Célula no formato da tabela Estatística: valor principal (real) e, entre parênteses, o estimado.
+export function celula(classe, real, plano, fmt) {
+  const v = x => (Number.isFinite(x) ? fmt(x) : '—');
+  const zero = Number.isFinite(real) && fmt(real) === fmt(0) ? ' z' : '';
+  return `<td class="${classe}${zero}">${v(real)}<small>(${v(plano)})</small></td>`;
+}
+
+export function meiasHorasSemDado(dia) {
+  return dia.slots.slice(0, Math.floor(dia.ate_min / 30)).filter(s => !s).length;
 }

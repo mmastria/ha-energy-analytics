@@ -12,7 +12,8 @@ diários de 24 h** das entidades do painel de Energia (5 fontes + 28 devices), l
 Serve para comparar o **formato** do dia (quando a casa consome), não o total do mês. Totais por
 dia/mês/ano são do painel de Energia oficial do HA.
 
-O painel tem **duas abas**: **Planner** (1ª, padrão) e **Analytics** (o painel original). O Planner
+O painel tem **três abas**: **Acompanhamento** (1ª, padrão: um dia real x média estimada), **Planner**
+e **Analytics** (o painel original). As duas primeiras são o mesmo elemento (`planner.js`). O Planner
 simula **no navegador** as regras de carga/descarga da bateria sobre os dados horários reais, expõe
 as regras como **16 entidades** `number`/`switch` e lê as **contas da EDP** de `/media/EDP`
 (XML NF3e ou PDF) para dar preço ao kWh. Decisões e exceções de 2026-12-17: `decisions.md`.
@@ -83,7 +84,7 @@ CI (`.github/workflows/validate.yml`): só `hacs/action` + `hassfest`. Nenhum ro
 |---|---|
 | `/ea-env` | confere o Python do `.venv` contra o do HA; recria se divergir |
 | `/ea-deploy` | push + `ha_manage_hacs(download)` + restart (com confirmação) |
-| `/ea-verify [quick\|full]` | prova de runtime: carregou, abas Planner/Analytics, WS (`tree`/`series`/`planner_*`/`bills*`), 16 entidades, upload |
+| `/ea-verify [quick\|full]` | prova de runtime: carregou, abas Acompanhamento/Planner/Analytics, WS (`tree`/`series`/`planner_*`/`bills*`), 16 entidades, upload |
 | `/ea-logs [n]` | logs do HA filtrados pela integração (`ha_get_logs`) |
 | `/ea-parity [entidade] [de] [ate]` | compara o WS `series` com o Flask (porta 8766) |
 | `/ea-release` | bump do `version` em `manifest.json`, `const.VERSION` **e** `pyproject.toml` + commit + tag + push |
@@ -116,9 +117,9 @@ custom_components/energy_analytics/    a integração (19 .py + services.yaml + 
   Planner:    rules.py number.py switch.py entity_base.py planner_data.py holidays.py
               edp_reader.py bills_api.py
   comum:      __init__.py config_flow.py const.py websocket.py        (* = não editar)
-  www/panel.js          invólucro: barra de abas, monta as duas telas (H1)
+  www/panel.js          invólucro: barra de abas, monta as telas (H1)
   www/analytics.js      o painel original, movido sem mudança de lógica (invariantes 7b–11, H1)
-  www/planner.js        aba Planner (tabelas, regras, contas, upload)
+  www/planner.js        abas Acompanhamento e Planner (tabelas, regras, contas, upload)
   www/planner_sim.js    porte do sim.js do protótipo (paridade numérica)
   www/planner_day.js    resumo do dia real por faixa (tabela Acompanhamento)
   www/echarts.esm.min.js   ECharts 5.6.1 ESM vendorizado (~1 MB, sem CDN; só o Analytics usa)

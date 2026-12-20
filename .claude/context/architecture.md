@@ -91,9 +91,10 @@ tela    WS bills → planner_data.ler_contas → resumo sem instalacao/nota_fisc
 | `edp_reader.py` | `ler_xml`, `ler_pdf` (pypdf), `ler_conta`, `montar`, `gravar` — I/O bloqueante, só no executor geral |
 | `bills_api.py` | `decidir_destino`/`processar_upload`/`confirmar` (puras/arquivo), view, serviço, notificação |
 | `services.yaml` + `translations/` | serviço `ler_contas` (sem campos) |
-| `www/panel.js` | **invólucro**: barra de abas Planner/Analytics; monta cada tela uma vez e só as esconde; `analytics.js` (e o ECharts) por `import()` na 1ª abertura; repassa o `?v=` do módulo aos irmãos |
+| `www/panel.js` | **invólucro**: barra de abas Acompanhamento/Planner/Analytics (as duas primeiras são o mesmo elemento, `page`); monta cada tela uma vez e só as esconde; `analytics.js` (e o ECharts) por `import()` na 1ª abertura; repassa o `?v=` do módulo aos irmãos |
 | `www/analytics.js` | o painel original (`energy-analytics-view`), lógica inalterada — invariantes 7b–11 e H1 |
-| `www/planner.js` | aba Planner (`energy-planner-view`): textos, tabelas, regras, contas, upload (`fetch` + Bearer) |
+| `www/planner_day.js` | resumo do dia real por faixa e formato da célula do Acompanhamento |
+| `www/planner.js` | abas Acompanhamento e Planner (`energy-planner-view`): textos, tabelas, regras, contas, upload (`fetch` + Bearer) |
 | `www/planner_sim.js` | `simulate(D, R)`: porte do `sim.js`; `{invalid, motivo}` se SOC mín ≥ meta; `cost` nulo → sem R$ |
 | `www/echarts.esm.min.js` | ECharts **5.6.1** ESM, ~1 MB, **vendorizado** — sem CDN, funciona offline; só o Analytics usa |
 | `tests/` | `test_*.py` (unittest; módulos puros carregados sem HA) e `js/sim.test.mjs` (`node --test`) |

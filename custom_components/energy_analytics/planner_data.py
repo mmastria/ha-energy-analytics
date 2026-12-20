@@ -68,43 +68,70 @@ def horas_de_deltas(rows, d0: dt.date, n: int, ate_idx: int | None = None):
 
 
 # ---------------------------------------------------------------- hoje (real)
-def slots_do_dia(rows, soc_rows, lo: float):
-    """Dia real em 48 slots de 30 min. -> (slots, ate_min).
+def slots_do_dia(rows, soc_rows, lo: float, minutos: int = 5):
+    """Um dia real em 48 slots de 30 min. -> (slots, ate_min).
 
-    rows: (coluna 0..4 = g,x,s,c,b, ts, delta) das linhas de 5 min; soc_rows: (ts, SOC medio).
+    rows: (coluna 0..4 = g,x,s,c,b, ts, delta) de linhas de `minutos` minutos; soc_rows: (ts, SOC
+    medio). Linha de 1 h divide o delta em duas meias horas (mesmo peso meio da Estatistica).
     Cada slot e' [g,x,s,c,b,soc] (soc None se nao houve amostra) ou None sem linha nenhuma.
-    `ate_min` = minutos desde 00:00 cobertos pela ultima linha de 5 min.
+    `ate_min` = minutos desde 00:00 cobertos pela ultima linha.
     """
     slots = [None] * 48
     soc = defaultdict(list)
     ate = 0
 
-    def slot(ts):
+    def slots_de(ts):
         nonlocal ate
         seg = ts - lo
         if not 0 <= seg < 86400:
-            return None
-        ate = max(ate, int(seg // 60) + 5)
-        k = int(seg // 1800)
-        if slots[k] is None:
-            slots[k] = [0.0, 0.0, 0.0, 0.0, 0.0, None]
-        return k
+            return []
+        ate = max(ate, int(seg // 60) + minutos)
+        ini = int(seg // 1800)
+        ks = list(range(ini, min(48, ini + max(1, minutos // 30))))
+        for k in ks:
+            if slots[k] is None:
+                slots[k] = [0.0, 0.0, 0.0, 0.0, 0.0, None]
+        return ks
 
     for col, ts, d in rows:
         if d is None:
             continue
-        k = slot(ts)
-        if k is not None:
-            slots[k][col] += max(0.0, float(d))
+        ks = slots_de(ts)
+        for k in ks:
+            slots[k][col] += max(0.0, float(d)) / len(ks)
     for ts, v in soc_rows:
         if v is None:
             continue
-        k = slot(ts)
-        if k is not None:
+        for k in slots_de(ts):
             soc[k].append(float(v))
     for k, vals in soc.items():
         slots[k][5] = sum(vals) / len(vals)
     return slots, ate
+
+
+def cobertura(rows, lo: float, minutos: int = 5) -> int:
+    """Quantos pares (sensor, meia hora) do dia tem linha em `rows` = (coluna, ts, delta)."""
+    pares = set()
+    for col, ts, d in rows:
+        seg = ts - lo
+        if d is None or not 0 <= seg < 86400:
+            continue
+        ini = int(seg // 1800)
+        pares.update((col, k) for k in range(ini, min(48, ini + max(1, minutos // 30))))
+    return len(pares)
+
+
+def melhor_dia(curto, longo, passado: bool):
+    """Escolhe a fonte do dia. curto/longo: (slots, ate_min, cobertura) de 5 min e de 1 h.
+
+    -> (slots, ate_min, fonte). Hoje vale sempre o de 5 min. Dia passado: as horas so' entram se
+    cobrirem mais (o de 5 min e' purgado, e nem todo sensor comeca na mesma data), e o dia conta
+    como encerrado se tiver algum dado.
+    """
+    if not passado:
+        return curto[0], curto[1], "5min"
+    esc, fonte = (longo, "1h") if longo[2] > curto[2] else (curto, "5min")
+    return esc[0], 1440 if esc[2] else 0, fonte
 
 
 # ---------------------------------------------------------------- previsao
@@ -361,13 +388,20 @@ _SEL_DELTAS = " SELECT sid, ts, d FROM d WHERE ts >= :lo AND d IS NOT NULL ORDER
 _SQL_HORAS = _CTE_DELTAS + _SEL_DELTAS
 # mesmo calculo sobre as linhas de 5 min (dia de hoje, antes de a hora fechar)
 _SQL_CINCO_MIN = _cte_deltas(const.TBL_STATISTICS_SHORT_TERM) + _SEL_DELTAS
-_SQL_SOC = f"""
+
+
+def _sql_soc(tabela: str) -> str:
+    return f"""
     SELECT st.start_ts, CAST(st.mean AS double precision)
-      FROM {const.TBL_STATISTICS_SHORT_TERM} st
+      FROM {tabela} st
       JOIN {const.TBL_STATISTICS_META} m ON m.id = st.metadata_id
      WHERE m.statistic_id = :ent AND st.start_ts >= :lo AND st.start_ts < :hi
      ORDER BY st.start_ts
 """
+
+
+_SQL_SOC_CINCO_MIN = _sql_soc(const.TBL_STATISTICS_SHORT_TERM)
+_SQL_SOC_HORA = _sql_soc(const.TBL_STATISTICS)
 
 # soma diaria (dia LOCAL) com o clamp em 0 por hora, igual ao que as horas do payload recebem
 _SQL_DIARIO = _CTE_DELTAS + """
@@ -497,24 +531,34 @@ async def fetch(hass, d_from: dt.date, d_to: dt.date) -> dict:
     return await hass.async_add_executor_job(_build)
 
 
-async def fetch_hoje(hass) -> dict:
-    """O dia de hoje como aconteceu: {date, ate_min, slots} (ver `slots_do_dia`)."""
+async def fetch_dia(hass, dia: dt.date | None = None) -> dict:
+    """Um dia como aconteceu (default hoje): {date, today, ate_min, fonte, slots}."""
     from . import recorder_db
     from .energy_tree import async_get_tree
 
     tz = ZoneInfo(hass.config.time_zone)
     tree = await async_get_tree(hass)
     hoje = dt.datetime.now(tz).date()
-    lo, hi = _epoch(hoje, tz), _epoch(hoje + dt.timedelta(days=1), tz)
+    dia = dia or hoje
+    lo, hi = _epoch(dia, tz), _epoch(dia + dt.timedelta(days=1), tz)
     col = {tree.GRID_IN: 0, tree.GRID_OUT: 1, tree.SOLAR: 2, tree.BATT_CHG: 3, tree.BATT_DIS: 4}
-    rows = await recorder_db.query(
-        hass, _SQL_CINCO_MIN, {"ids": list(col), "lo": lo, "hi": hi, "back": lo - 86400},
-        expanding=("ids",))
-    soc_rows = await recorder_db.query(
-        hass, _SQL_SOC, {"ent": const.BATTERY_SOC_ENTITY, "lo": lo, "hi": hi})
-    slots, ate = slots_do_dia(
-        [(col[sid], ts, d) for sid, ts, d in rows if sid in col], soc_rows, lo)
+
+    async def ler(sql, sql_soc, minutos):
+        rows = await recorder_db.query(
+            hass, sql, {"ids": list(col), "lo": lo, "hi": hi, "back": lo - 86400},
+            expanding=("ids",))
+        soc_rows = await recorder_db.query(
+            hass, sql_soc, {"ent": const.BATTERY_SOC_ENTITY, "lo": lo, "hi": hi})
+        linhas = [(col[sid], ts, d) for sid, ts, d in rows if sid in col]
+        return (*slots_do_dia(linhas, soc_rows, lo, minutos), cobertura(linhas, lo, minutos))
+
+    passado = dia < hoje
+    curto = await ler(_SQL_CINCO_MIN, _SQL_SOC_CINCO_MIN, 5)
+    longo = curto
+    if passado and curto[2] < 48 * len(col):
+        longo = await ler(_SQL_HORAS, _SQL_SOC_HORA, 60)
+    slots, ate, fonte = melhor_dia(curto, longo, passado)
     return {
-        "date": hoje.isoformat(), "ate_min": ate,
+        "date": dia.isoformat(), "today": hoje.isoformat(), "ate_min": ate, "fonte": fonte,
         "slots": [None if s is None else [None if x is None else round(x, 4) for x in s] for s in slots],
     }

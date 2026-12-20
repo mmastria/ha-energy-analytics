@@ -13,8 +13,10 @@
 // Mesma query (?v=...) deste módulo vai nos irmãos, para o cache-busting do HA valer para todos.
 const Q = new URL(import.meta.url).search;
 
-const LS_TAB = 'energy_analytics.tab';
-const TABS = [['planner', 'Planner'], ['analytics', 'Analytics']];
+const LS_TAB = 'energy_analytics.aba';
+const TABS = [['acomp', 'Acompanhamento'], ['planner', 'Planner'], ['analytics', 'Analytics']];
+// Acompanhamento e Planner são o mesmo elemento (planner.js), que troca de página por `page`.
+const VIEW = id => (id === 'analytics' ? 'analytics' : 'planner');
 
 const STYLE = `
   :host{
@@ -45,7 +47,7 @@ class EnergyAnalyticsPanel extends HTMLElement {
     this.attachShadow({mode: 'open'});
     this._booted = false;
     this._tab = null;
-    this._views = {};       // 'planner' | 'analytics' -> elemento já montado
+    this._views = {};       // VIEW(aba) -> elemento já montado
     this._loading = {};     // import dinâmico em andamento (evita montar duas vezes)
   }
 
@@ -88,8 +90,8 @@ class EnergyAnalyticsPanel extends HTMLElement {
   _readTab() {
     try {
       const t = localStorage.getItem(LS_TAB);
-      return TABS.some(([id]) => id === t) ? t : 'planner';
-    } catch (e) { return 'planner'; }
+      return TABS.some(([id]) => id === t) ? t : 'acomp';
+    } catch (e) { return 'acomp'; }
   }
 
   _saveTab(t) {
@@ -100,19 +102,18 @@ class EnergyAnalyticsPanel extends HTMLElement {
     this._tab = id;
     this.dataset.tab = id;
     this._saveTab(id);
-    for (const [t] of TABS) {
-      this.shadowRoot.getElementById('tab-' + t).setAttribute('aria-selected', String(t === id));
-      const v = this._views[t];
-      if (v) v.hidden = t !== id;
-    }
-    this._ensure(id);
+    for (const [t] of TABS) this.shadowRoot.getElementById('tab-' + t).setAttribute('aria-selected', String(t === id));
+    const view = VIEW(id);
+    for (const [k, v] of Object.entries(this._views)) v.hidden = k !== view;
+    if (view === 'planner' && this._views.planner) this._views.planner.page = id;
+    this._ensure(view);
   }
 
   // Monta a tela da aba na primeira vez; import dinâmico, então o Analytics (e o ECharts) só são
   // baixados se a aba for aberta.
   async _ensure(id) {
     if (this._views[id] || this._loading[id]) return;
-    const mod = id === 'planner' ? 'planner.js' : 'analytics.js';
+    const mod = id === 'planner' ? 'planner.js' : 'analytics.js';   // id = VIEW(aba)
     const tag = id === 'planner' ? 'energy-planner-view' : 'energy-analytics-view';
     this._loading[id] = import(`./${mod}${Q}`);
     try {
@@ -121,7 +122,7 @@ class EnergyAnalyticsPanel extends HTMLElement {
       const msg = document.createElement('div');
       msg.className = 'err';
       msg.textContent = `Não foi possível carregar a aba ${id}: ${e && e.message || e}`;
-      msg.hidden = this._tab !== id;
+      msg.hidden = VIEW(this._tab) !== id;
       this.shadowRoot.getElementById('body').appendChild(msg);
       this._views[id] = msg;
       return;
@@ -134,7 +135,8 @@ class EnergyAnalyticsPanel extends HTMLElement {
     if (this._narrow !== undefined) el.narrow = this._narrow;
     if (this._route !== undefined) el.route = this._route;
     if (this._panel !== undefined) el.panel = this._panel;
-    el.hidden = this._tab !== id;
+    el.hidden = VIEW(this._tab) !== id;
+    if (id === 'planner') el.page = VIEW(this._tab) === id ? this._tab : 'acomp';
     this._views[id] = el;
     this.shadowRoot.getElementById('body').appendChild(el);
   }

@@ -9,7 +9,7 @@ PANEL_ICON = "mdi:chart-bell-curve-cumulative"
 PANEL_ELEMENT = "energy-analytics-panel"
 STATIC_URL = "/energy_analytics_static"
 # Versao do manifest.json (cache-busting `?v=` do module_url). Manter igual: tests/test_const.py confere.
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 # Opcoes
 CONF_MAX_DAYS = "max_days"

@@ -68,6 +68,52 @@ class SlotsDoDia(unittest.TestCase):
         self.assertEqual(ate, 0)
 
 
+class DiasAnteriores(unittest.TestCase):
+    LO = 1_000_000.0
+
+    def test_linha_de_uma_hora_divide_em_duas_meias_horas(self):
+        slots, ate = pd.slots_do_dia([(0, self.LO + 3600, 2.0)], [(self.LO + 3600, 80.0)], self.LO, minutos=60)
+        self.assertEqual(slots[2], [1.0, 0.0, 0.0, 0.0, 0.0, 80.0])
+        self.assertEqual(slots[3], [1.0, 0.0, 0.0, 0.0, 0.0, 80.0])
+        self.assertEqual(ate, 120)
+
+    def _fonte(self, rows, minutos):
+        slots, ate = pd.slots_do_dia(rows, [], self.LO, minutos)
+        return slots, ate, pd.cobertura(rows, self.LO, minutos)
+
+    def _cinco(self, cols):
+        return [(c, self.LO + m * 60, 0.1) for m in range(0, 1440, 5) for c in cols]
+
+    def _horas(self, cols):
+        return [(c, self.LO + h * 3600, 1.2) for h in range(24) for c in cols]
+
+    def test_cobertura_conta_cada_sensor_em_cada_meia_hora(self):
+        rows = [(0, self.LO, 1.0), (0, self.LO + 300, 1.0), (2, self.LO, 1.0), (2, self.LO - 300, 1.0), (1, self.LO, None)]
+        self.assertEqual(pd.cobertura(rows, self.LO, 5), 2)
+        self.assertEqual(pd.cobertura([(0, self.LO, 1.0)], self.LO, 60), 2)
+
+    def test_hoje_usa_sempre_os_cinco_minutos(self):
+        curto, longo = self._fonte(self._cinco([0])[:6], 5), self._fonte(self._horas([0]), 60)
+        self.assertEqual(pd.melhor_dia(curto, longo, passado=False), (curto[0], 30, "5min"))
+
+    def test_dia_passado_sem_cinco_minutos_usa_as_horas(self):
+        curto, longo = self._fonte([], 5), self._fonte(self._horas([0, 1]), 60)
+        self.assertEqual(pd.melhor_dia(curto, longo, passado=True), (longo[0], 1440, "1h"))
+
+    def test_sensor_que_falta_nos_cinco_minutos_manda_usar_as_horas(self):
+        # solar ja' tinha linhas de 5 min, a rede ainda nao: nao pode mostrar rede zerada
+        curto, longo = self._fonte(self._cinco([2]), 5), self._fonte(self._horas([0, 2]), 60)
+        self.assertEqual(pd.melhor_dia(curto, longo, passado=True), (longo[0], 1440, "1h"))
+
+    def test_dia_passado_prefere_a_fonte_fina_quando_ela_cobre_o_mesmo(self):
+        curto, longo = self._fonte(self._cinco([0, 2]), 5), self._fonte(self._horas([0, 2]), 60)
+        self.assertEqual(pd.melhor_dia(curto, longo, passado=True), (curto[0], 1440, "5min"))
+
+    def test_dia_passado_sem_nada_fica_vazio(self):
+        vazio = self._fonte([], 5)
+        self.assertEqual(pd.melhor_dia(vazio, vazio, passado=True), (vazio[0], 0, "5min"))
+
+
 class Horas(unittest.TestCase):
     def test_horas_ok(self):
         rows = [(c, h, 1.0 + c) for h in range(48) for c in range(5)]

@@ -1,9 +1,11 @@
 # Energy Analytics
 
-Painel do Home Assistant com duas abas, ambas lendo `states` e `statistics*` pela sessão do
+Painel do Home Assistant com três abas, todas lendo `states` e `statistics*` pela sessão do
 **recorder** (**somente `SELECT`**):
 
-- **Planner** (1ª aba) — simula as regras de carga/descarga da bateria sobre os dados horários
+- **Acompanhamento** (1ª aba) — um dia como aconteceu, por faixa horária, com a média estimada
+  entre parênteses. Ver [Acompanhamento](#acompanhamento).
+- **Planner** — simula as regras de carga/descarga da bateria sobre os dados horários
   reais, com preço do kWh vindo das **contas da EDP**; as regras ficam em 16 entidades
   `number`/`switch`. Ver [Planner](#planner).
 - **Analytics** — sobrepõe **perfis diários de 24 h** das entidades do **painel de Energia**.
@@ -57,9 +59,21 @@ Requisitos: HA **2026.7+**, painel de **Energia** já configurado (fontes `grid`
 Nenhum deles é degradável: veja [Escopo](#escopo--projeto-pessoal-não-distribuído) antes de
 tentar instalar noutra instância.
 
+## Acompanhamento
+
+Aba padrão. Uma tabela por faixa horária (**a**–**g** e total do dia), só com o grupo do mês da data
+escolhida: **grid, casa, solar, injetado, SOC, autonomia**. Cada célula traz o valor **real** e,
+entre parênteses, a **média estimada** por dia da tabela Estatística do Planner (mesmo período e
+mesmas regras que estiverem na aba Planner).
+
+- Data: ◀ ▶, campo de data e **Hoje**; hoje se atualiza a cada 5 min.
+- Fonte: estatísticas de 5 min; dias que o recorder já purgou usam as de 1 h (cada hora vale meia
+  para cada meia hora).
+- Autonomia real: SOC real do dia com o mesmo consumo médio de backup da Estatística.
+
 ## Planner
 
-Primeira aba e padrão. Tema escuro do painel; textos em português. Seções, de cima para baixo:
+Segunda aba. Tema escuro do painel; textos em português. Seções, de cima para baixo:
 
 1. **Selo** "Planejamento oficial · versão de <data da última aplicação>".
 2. **Regras** — tabela editável (16 regras, valores de estudo como padrão; faixas e passos vêm do
@@ -72,13 +86,10 @@ Primeira aba e padrão. Tema escuro do painel; textos em português. Seções, d
 4. **Estatística** — tabela principal por faixa horária (kWh com média diária, R$ convencional e
    Branca, SOC, autonomia).
 5. **Estimado base anual** — sem e com custo variável, e a diferença.
-6. **Acompanhamento** — o grupo do mês de hoje, com o planejado (média por dia da Estatística) ao
-   lado do que aconteceu hoje, por faixa: grid, casa, solar, injetado, SOC e autonomia. O real vem
-   das estatísticas de 5 min (atualiza a cada 5 min ou no botão **Atualizar**).
-7. **Contas da EDP** — referência, período, kWh, total, origem (XML/PDF) e validação. **Enviar
+6. **Contas da EDP** — referência, período, kWh, total, origem (XML/PDF) e validação. **Enviar
    conta** (PDF e/ou XML), **Ler contas novas**; conta com validação falha aparece "a conferir",
    fica fora do R$ e tem **Confirmar**.
-8. **Notas** — ajustadas ao período e às contas usadas (dias com preço emprestado, dias com lacuna).
+7. **Notas** — ajustadas ao período e às contas usadas (dias com preço emprestado, dias com lacuna).
 
 Sem `contas.json` (ausente ou ilegível) o Planner mostra só kWh e um aviso, sem R$.
 
@@ -315,7 +326,7 @@ Comandos do **Planner** (todos exigem sessão autenticada; os marcados *admin* r
 | `energy_analytics/planner_rules` | — | `{valores{}, aplicado_em, tabela[{key,kind,default,min,max,step,unit}]}` |
 | `energy_analytics/planner_apply` *(admin)* | `valores{}` (parcial ou completo) | `{aplicado_em, valores{}}`; inválido → erro `invalid_rules` com `error.erros[]` (lista) e `error.message` (junta com `; `) |
 | `energy_analytics/planner_data` | `from`, `to` (AAAA-MM-DD; invertidos são trocados) | ver abaixo; erros `invalid_date`, `invalid_request` (acima de 366 dias), `energy_not_configured` |
-| `energy_analytics/planner_today` | — | `{date, ate_min, slots[48]}`; cada slot de 30 min é `null` ou `[rede, injetado, solar, carga, descarga, soc]` |
+| `energy_analytics/planner_day` | `date` (opcional, default hoje) | `{date, today, ate_min, fonte, slots[48]}`; cada slot de 30 min é `null` ou `[rede, injetado, solar, carga, descarga, soc]` |
 | `energy_analytics/bills` | — | `{contas[], falhas[], erro}` — `contas.json` sem `instalacao`/`nota_fiscal`; `erro` = `null`\|`"ausente"`\|`"ilegivel"` (não é erro do WS) |
 | `energy_analytics/bills_scan` *(admin)* | — | `{lidas_agora[], falhas[], total}`; pasta inacessível → erro `bills_unavailable` |
 | `energy_analytics/bill_confirm` *(admin)* | `referencia` (`AAAA-MM`) | `{referencia, confirmada: true}`; mês fora do índice → erro `not_found` |
@@ -372,6 +383,7 @@ custom_components/energy_analytics/
   labels.py         getStatisticLabel do HA
   websocket.py      comandos tree, series, planner_* e bills*
   www/panel.js      invólucro: barra de abas e montagem das telas
+  www/planner_day.js   resumo do dia real por faixa (Acompanhamento)
   www/analytics.js  UI do Analytics (custom element + Shadow DOM)
   www/planner.js    UI do Planner
   www/planner_sim.js   simulação das regras (roda no navegador)

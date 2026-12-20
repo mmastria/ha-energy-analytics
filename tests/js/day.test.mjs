@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumoDoDia, grupoDaData } from '../../custom_components/energy_analytics/www/planner_day.js';
+import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado } from '../../custom_components/energy_analytics/www/planner_day.js';
 import { simulate, BANDS, GROUPS } from '../../custom_components/energy_analytics/www/planner_sim.js';
 import { criarDados, regras } from './fixture_sintetica.mjs';
 
@@ -55,4 +55,21 @@ test('simulate expõe a mesma conta de autonomia da tabela para um SOC qualquer'
   const gi = r.days.findIndex(n => n > 0);
   perto(r.autonomia(gi, 0, 5), 0);                      // no SOC mínimo não há autonomia
   assert.ok(r.autonomia(gi, 0, 90) > r.autonomia(gi, 0, 40));
+});
+
+const um = x => x.toFixed(1).replace('.', ',');
+
+test('célula mostra o real e, entre parênteses, o estimado, como na tabela Estatística', () => {
+  assert.equal(celula('alto grid', 8, 9.64, um), '<td class="alto grid">8,0<small>(9,6)</small></td>');
+});
+
+test('célula sem real ou sem estimado mostra travessão, e real zerado fica apagado', () => {
+  assert.equal(celula('alto', null, 2, um), '<td class="alto">—<small>(2,0)</small></td>');
+  assert.equal(celula('alto', 3, NaN, um), '<td class="alto">3,0<small>(—)</small></td>');
+  assert.equal(celula('alto', 0.01, 2, um), '<td class="alto z">0,0<small>(2,0)</small></td>');
+});
+
+test('conta as meias horas sem dado dentro do trecho já decorrido', () => {
+  const d = dia(600, k => (k === 3 || k === 4 ? null : [1, 0, 0, 0, 0, 50]));
+  assert.equal(meiasHorasSemDado(d), 2);
 });

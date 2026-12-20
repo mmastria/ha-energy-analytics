@@ -1,5 +1,5 @@
 ---
-description: Prova de runtime da integração — carregou, abas Planner/Analytics, comandos WS, 16 entidades de regra, upload de conta, reload sem "Overwriting panel". Uso /ea-verify [quick|full]
+description: Prova de runtime da integração — carregou, abas Acompanhamento/Planner/Analytics, comandos WS, 16 entidades de regra, upload de conta, reload sem "Overwriting panel". Uso /ea-verify [quick|full]
 ---
 
 Verificação de que a integração está **de fato** funcionando no HA. Arg `$ARGUMENTS`
@@ -42,7 +42,7 @@ que se faça por automação.
 - **aba Analytics**: a árvore carrega com **33 linhas** e indentação = `energy_analytics/tree`
   respondeu; marcar `PWM Grid Energy` desenha o gráfico = `energy_analytics/series` respondeu
   (continua valendo o que passava nos passos 1–5 da v0.1.1)
-- **aba Planner**: renderiza o selo, a tabela de regras, "Todos os dias" e "Estimado base anual"
+- **aba Planner**: renderiza o selo, a tabela de regras, "Estatística" e "Estimado base anual"; **aba Acompanhamento**: tabela do dia e troca de data
   (= `planner_rules` + `planner_data` responderam); sem aviso vermelho de carga
 - console sem erro **do painel**; screenshot para o registro
 

@@ -12,7 +12,7 @@
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {resumoDoDia, grupoDaData} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {resumoDoDia, grupoDaData, celula, meiasHorasSemDado} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -119,11 +119,7 @@ const STYLE = `
   .main tr.money td span,.main tr.year td span{color:var(--fg-dim)}
   table.main.acomp{min-width:820px}
   .acomp th.band{min-width:170px}
-  .acomp .plan{display:inline-block;min-width:3.4em;text-align:right}
-  .acomp .real{display:inline-block;min-width:3.4em;text-align:right;margin-left:10px;color:#7fd4ff;font-weight:700}
-  .acomp .parcial .real{font-style:italic;font-weight:400}
-  .acomp .nd{color:var(--fg-dim);font-weight:400}
-  .acomp th.band em{font-style:italic;color:#7fd4ff;font-size:11px;margin-left:6px}
+  .acomp th.band em{font-style:normal;color:var(--fg-dim);font-size:11px;margin-left:6px}
   .leg{display:flex;gap:18px;margin:8px 0;color:var(--fg-dim);font-size:12px}
   .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid var(--divider)}
   .kyear{font-size:15px;margin:12px 0}
@@ -151,6 +147,22 @@ const STYLE = `
 
 const TEMPLATE = `
 <main>
+<section id="pageAcomp">
+  <h1>Acompanhamento</h1>
+  <p class="dim">Em cada célula, o valor <b>real</b> do dia (kWh) e, entre parênteses, a <b>média estimada</b> por dia: a da tabela Estatística do Planner, no grupo do mês da data.</p>
+  <div class="bar" style="margin:0 0 8px">
+    <button type="button" id="prevDay" class="sec" title="dia anterior" aria-label="dia anterior">◀</button>
+    <label class="f">Data <input type="date" id="day"></label>
+    <button type="button" id="nextDay" class="sec" title="dia seguinte" aria-label="dia seguinte">▶</button>
+    <button type="button" id="todayBtn" class="sec">Hoje</button>
+    <button type="button" id="reload" class="sec">Atualizar</button>
+    <span class="status" id="todayInfo" role="status"></span>
+  </div>
+  <div id="todayMsg"></div>
+  <div class="card"><table class="main acomp" id="today"></table></div>
+  <div class="leg"><span><i style="background:transparent"></i>Fora de ponta</span><span><i style="background:#ffdf5c"></i>Intermediário (d, f)</span><span><i style="background:#f79a93"></i>Ponta (e)</span></div>
+</section>
+<section id="pagePlanner" hidden>
   <h1>Energia por faixa horária com as regras da bateria</h1>
   <div class="seal" id="seal">Planejamento oficial</div>
   <p id="intro" class="dim">Dados reais do período, refeitos como se a bateria tivesse seguido as regras abaixo. Mude qualquer valor e todas as tabelas são recalculadas.</p>
@@ -180,15 +192,6 @@ const TEMPLATE = `
   <h2>Estimado base anual</h2>
   <div id="money"></div>
 
-  <h2>Acompanhamento</h2>
-  <p class="dim">Em cada célula, o <b>planejado</b> (média por dia da tabela Estatística, no grupo do mês de hoje) e, em <b style="color:#7fd4ff">azul</b>, o que <b>aconteceu hoje</b>. Em itálico, a faixa ainda em andamento.</p>
-  <div class="bar" style="margin:0 0 8px">
-    <button type="button" id="todayBtn" class="sec">Atualizar</button>
-    <span class="status" id="todayInfo" role="status"></span>
-  </div>
-  <div id="todayMsg"></div>
-  <div class="card"><table class="main acomp" id="today"></table></div>
-
   <h2>Contas da EDP</h2>
   <div class="bar" style="margin-top:0">
     <button type="button" id="upload">Enviar conta</button>
@@ -201,6 +204,7 @@ const TEMPLATE = `
 
   <h2>Notas</h2>
   <div id="notes"></div>
+</section>
 </main>
 <div class="ov" id="ov" hidden>
   <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT">
@@ -239,8 +243,11 @@ class EnergyPlannerView extends HTMLElement {
     this.aplicadoEm = null;
     this.D = null;               // payload de planner_data
     this.R = null;               // resultado do simulate() em tela
-    this.T = null;               // payload de planner_today
-    this._seqHoje = 0; this._hojeTimer = null;
+    this.T = null;               // payload de planner_day
+    this._seqDia = 0; this._diaTimer = null; this._dtDia = null;
+    this.day = null;             // data escolhida no Acompanhamento; null = hoje (acompanha a virada)
+    this._page = 'acomp'; this._scroll = {};
+    this._loadErr = null; this._pronto = false;
     this.bills = [];
     this.meta = {min_date: MIN_DATE_FALLBACK, today: null};
     this.from = ''; this.to = '';
@@ -253,17 +260,37 @@ class EnergyPlannerView extends HTMLElement {
   get hass() { return this._hass; }
   set narrow(v) { this.toggleAttribute('narrow', !!v); }
 
+  // As abas Acompanhamento e Planner são o mesmo elemento: o estimado segue o período e as regras.
+  set page(p) {
+    if (p === this._page) { if (this._booted && p === 'acomp' && this._pronto) this._loadDay(); return; }
+    this._scroll[this._page] = this.scrollTop;
+    this._page = p;
+    if (!this._booted) return;
+    this._applyPage();
+    if (p === 'acomp' && this._pronto) this._loadDay();
+  }
+  get page() { return this._page; }
+
+  _applyPage() {
+    this.$('pageAcomp').hidden = this._page !== 'acomp';
+    this.$('pagePlanner').hidden = this._page !== 'planner';
+    this.scrollTop = this._scroll[this._page] || 0;
+  }
+
   connectedCallback() {
     if (this._booted) return;
     this._booted = true;
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>${TEMPLATE}`;
     this._wire();
     this._init();
-    this._hojeTimer = setInterval(() => { if (!document.hidden) this._loadToday(); }, HOJE_MS);
+    this._applyPage();
+    this._diaTimer = setInterval(() => {
+      if (!document.hidden && !this.hidden && this._page === 'acomp' && !this.day) this._loadDay();
+    }, HOJE_MS);
   }
 
   disconnectedCallback() {
-    clearTimeout(this._runTimer); clearTimeout(this._dtTimer); clearInterval(this._hojeTimer);
+    clearTimeout(this._runTimer); clearTimeout(this._dtTimer); clearTimeout(this._dtDia); clearInterval(this._diaTimer);
     this._booted = false;
   }
 
@@ -288,7 +315,16 @@ class EnergyPlannerView extends HTMLElement {
     this.$('upload').addEventListener('click', () => this.$('file').click());
     this.$('file').addEventListener('change', () => this._upload());
     this.$('scan').addEventListener('click', () => this._scan());
-    this.$('todayBtn').addEventListener('click', () => this._loadToday());
+    this.$('reload').addEventListener('click', () => this._loadDay());
+    this.$('todayBtn').addEventListener('click', () => this._setDay(null));
+    this.$('prevDay').addEventListener('click', () => this._stepDay(-1));
+    this.$('nextDay').addEventListener('click', () => this._stepDay(1));
+    this.$('day').addEventListener('change', () => {
+      const v = this.$('day').value;
+      if (!okDate(v) || v < this.meta.min_date) return;   // campo vazio ou ano incompleto = digitando
+      clearTimeout(this._dtDia);
+      this._dtDia = setTimeout(() => this._setDay(v), 250);
+    });
     this.$('bills').addEventListener('click', e => {
       const b = e.target.closest('button[data-ref]');
       if (b) this._confirmBill(b.dataset.ref, b);
@@ -312,6 +348,7 @@ class EnergyPlannerView extends HTMLElement {
     } catch (err) {
       this.$('status').textContent = '';
       this.$('ruleMsg').innerHTML = `<div class="msg bad">Não foi possível ler as regras: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
+      this.$('todayMsg').innerHTML = this.$('ruleMsg').innerHTML;
       return;
     }
     this._renderSeal();
@@ -321,7 +358,8 @@ class EnergyPlannerView extends HTMLElement {
     this.$('status').textContent = '';
     this._loadBills();
     this._loadData();
-    this._loadToday();
+    this._pronto = true;
+    this._loadDay();
   }
 
   /* ---------- selo e regras ------------------------------------------------------------------ */
@@ -487,9 +525,11 @@ class EnergyPlannerView extends HTMLElement {
       const D = await this._ws('planner_data', {from: this.from, to: this.to});
       if (seq !== this._seq) return;                    // chegou resposta de um pedido mais novo
       this.D = D;
+      this._loadErr = null;
     } catch (err) {
       if (seq !== this._seq) return;
       this.D = null; this.R = null;
+      this._loadErr = EnergyPlannerView._erros(err).join('; ');
       this._renderToday();
       this.$('loadMsg').innerHTML = `<div class="msg bad" role="alert">Não foi possível carregar o período: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
       this.$('status').textContent = '';
@@ -500,21 +540,37 @@ class EnergyPlannerView extends HTMLElement {
     this._run();
   }
 
-  async _loadToday() {
-    const seq = ++this._seqHoje;
+  _stepDay(n) {
+    const hoje = (this.T && this.T.today) || this.meta.today || iso(new Date());
+    this._setDay(addDays(this.day || hoje, n));
+  }
+
+  _setDay(d) {
+    const hoje = (this.T && this.T.today) || this.meta.today || iso(new Date());
+    this.day = !d || d >= hoje ? null : (d < this.meta.min_date ? this.meta.min_date : d);
+    this.$('day').value = this.day || hoje;
+    this.$('todayInfo').textContent = 'Carregando…';
+    this._loadDay();
+  }
+
+  async _loadDay() {
+    const seq = ++this._seqDia;
     try {
-      const T = await this._ws('planner_today');
-      if (seq !== this._seqHoje) return;
+      const T = await this._ws('planner_day', this.day ? {date: this.day} : {});
+      if (seq !== this._seqDia) return;
       this.T = T;
     } catch (err) {
-      if (seq !== this._seqHoje) return;
+      if (seq !== this._seqDia) return;
       this.T = null;
       this.$('todayInfo').textContent = '';
-      this.$('todayMsg').innerHTML = `<div class="msg bad" role="alert">Não foi possível ler o dia de hoje: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
+      this.$('todayMsg').innerHTML = `<div class="msg bad" role="alert">Não foi possível ler o dia: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
       this.$('today').innerHTML = '';
       return;
     }
-    this.$('todayMsg').innerHTML = '';
+    const inp = this.$('day');
+    inp.min = this.meta.min_date; inp.max = this.T.today; inp.value = this.T.date;
+    this.$('nextDay').disabled = this.T.date >= this.T.today;
+    this.$('prevDay').disabled = this.T.date <= this.meta.min_date;
     this._renderToday();
   }
 
@@ -606,29 +662,30 @@ class EnergyPlannerView extends HTMLElement {
     this.$('main').innerHTML = `<thead><tr><th rowspan="2" scope="col" class="band">Faixa e horário</th>${head1}</tr><tr>${head2}</tr></thead><tbody>${body}</tbody>`;
   }
 
-  // Acompanhamento: por faixa, a média por dia do grupo do mês de hoje (planejado) x o dia real.
+  // Acompanhamento: por faixa, o dia real e, entre parênteses, a média por dia do grupo do mês dele.
   _renderToday() {
     const T = this.T;
     if (!T) { this.$('today').innerHTML = ''; return; }
     const r = this.R, gi = grupoDaData(T.date, GROUPS), g = GROUPS[gi];
     const n = r ? r.days[gi] : 0;
     const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-    this.$('todayInfo').textContent = T.ate_min ? `${dmy(T.date)} · dados até ${hhmm(T.ate_min)}` : `${dmy(T.date)} · ainda sem dados hoje`;
     const etaInv = this._spec.eficiencia_inversor ? this._rulesForSim().etaInv : 1;
     const dia = resumoDoDia(T, etaInv, BANDS);
 
-    const nd = '<span class="nd">—</span>';
-    const cell = (cls, plan, real, fmt) =>
-      `<td class="${cls}"><span class="plan">${Number.isFinite(plan) ? fmt(plan) : '—'}</span>` +
-      `<span class="real">${Number.isFinite(real) ? fmt(real) : nd}</span></td>`;
+    const info = [dmy(T.date), !T.ate_min ? 'sem dados' : (T.date === T.today ? `dados até ${hhmm(T.ate_min)}` : 'dia encerrado')];
+    if (T.fonte === '1h') info.push('a partir de dados de hora em hora');
+    const faltam = meiasHorasSemDado(T);
+    if (faltam) info.push(`faltam ${faltam} meia(s) hora(s) de dados`);
+    this.$('todayInfo').textContent = info.join(' · ');
+
     const kwh = x => br(x, 1), pct = x => br(x) + '%';
     const linha = (rot, real, plan, tr) => {
-      const p = real.estado === 'parcial' ? ' parcial' : '';
-      const celulas = [plan.g, plan.casa, plan.s, plan.x].map((v, j) =>
-        cell(`${g[0]}${j === 0 ? ' grid' : ''}${p}`, v, [real.g, real.casa, real.s, real.x][j], kwh)).join('') +
-        cell(`${g[0]} soc${p}`, plan.soc, real.soc ?? NaN, pct) +
-        cell(`${g[0]}${p}`, plan.auto, plan.autoReal, hm);
-      return `<tr class="${tr}"><th scope="row" class="band">${rot}${p ? '<em>em andamento</em>' : ''}</th>${celulas}</tr>`;
+      const celulas = [['grid', plan.g], ['casa', plan.casa], ['s', plan.s], ['x', plan.x]].map(([k, v], j) =>
+        celula(`${g[0]}${j === 0 ? ' grid' : ''}`, real[k === 'grid' ? 'g' : k], v, kwh)).join('') +
+        celula(`${g[0]} soc`, real.soc, plan.soc, pct) +
+        (plan.total ? `<td class="${g[0]} z">—</td>` : celula(g[0], plan.autoReal, plan.auto, hm));
+      const andando = real.estado === 'parcial' ? '<em>em andamento</em>' : '';
+      return `<tr class="${tr}"><th scope="row" class="band">${rot}${andando}</th>${celulas}</tr>`;
     };
     const med = (bi, j) => n ? r.T[gi][bi][j] / n : NaN;
 
@@ -647,15 +704,21 @@ class EnergyPlannerView extends HTMLElement {
     body += linha('<b>Σ</b><span>Total do dia</span>', dia.total, {
       g: soma(0), casa: soma(1), s: soma(2), x: soma(3),
       soc: n && peso ? r.T[gi].reduce((a, t) => a + t[4], 0) / peso : NaN,
-      auto: NaN, autoReal: NaN,
+      total: true,
     }, 'tot');
 
     const head = '<th scope="col" class="' + g[0] + ' grid">grid</th>' + ['casa', 'solar', 'injetado'].map(x => `<th scope="col" class="${g[0]}">${x}</th>`).join('') +
       `<th scope="col" class="${g[0]} soc">SOC</th><th scope="col" class="${g[0]}">autonomia</th>`;
     this.$('today').innerHTML = `<thead><tr><th rowspan="2" scope="col" class="band">Faixa e horário</th>` +
-      `<th colspan="6" scope="colgroup" class="${g[0]} grp">${g[1]} <span>(${g[2]}) · planejado sobre ${n} dias</span></th></tr><tr>${head}</tr></thead><tbody>${body}</tbody>`;
-    if (r && !n) this.$('todayMsg').innerHTML = `<div class="msg warn">O período escolhido não tem dias dos meses do grupo ${esc(g[1])}: sem planejado.</div>`;
-    else this.$('todayMsg').innerHTML = '';
+      `<th colspan="6" scope="colgroup" class="${g[0]} grp">${g[1]} <span>(${g[2]}) · ${n} dias</span></th></tr><tr>${head}</tr></thead><tbody>${body}</tbody>`;
+
+    const val = this._validate();
+    let msg = '';
+    if (this._loadErr) msg = `<div class="msg bad">Sem estimado: ${esc(this._loadErr)}</div>`;
+    else if (val.geral.length || Object.keys(val.campo).length) msg = '<div class="msg warn">Há regras inválidas na aba Planner.</div>';
+    else if (r && !n) msg = `<div class="msg warn">O período escolhido no Planner não tem dias dos meses do grupo ${esc(g[1])}: sem estimado.</div>`;
+    else if (this._dirtyKeys().length) msg = '<div class="msg warn">O estimado usa edições ainda não aplicadas da aba Planner.</div>';
+    this.$('todayMsg').innerHTML = msg;
   }
 
   // Estimado base anual = período simulado + média diária do último mês × dias que faltam para 365.
