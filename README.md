@@ -72,10 +72,13 @@ Primeira aba e padrão. Tema escuro do painel; textos em português. Seções, d
 4. **Estatística** — tabela principal por faixa horária (kWh com média diária, R$ convencional e
    Branca, SOC, autonomia).
 5. **Estimado base anual** — sem e com custo variável, e a diferença.
-6. **Contas da EDP** — referência, período, kWh, total, origem (XML/PDF) e validação. **Enviar
+6. **Acompanhamento** — o grupo do mês de hoje, com o planejado (média por dia da Estatística) ao
+   lado do que aconteceu hoje, por faixa: grid, casa, solar, injetado, SOC e autonomia. O real vem
+   das estatísticas de 5 min (atualiza a cada 5 min ou no botão **Atualizar**).
+7. **Contas da EDP** — referência, período, kWh, total, origem (XML/PDF) e validação. **Enviar
    conta** (PDF e/ou XML), **Ler contas novas**; conta com validação falha aparece "a conferir",
    fica fora do R$ e tem **Confirmar**.
-7. **Notas** — ajustadas ao período e às contas usadas (dias com preço emprestado, dias com lacuna).
+8. **Notas** — ajustadas ao período e às contas usadas (dias com preço emprestado, dias com lacuna).
 
 Sem `contas.json` (ausente ou ilegível) o Planner mostra só kWh e um aviso, sem R$.
 
@@ -312,6 +315,7 @@ Comandos do **Planner** (todos exigem sessão autenticada; os marcados *admin* r
 | `energy_analytics/planner_rules` | — | `{valores{}, aplicado_em, tabela[{key,kind,default,min,max,step,unit}]}` |
 | `energy_analytics/planner_apply` *(admin)* | `valores{}` (parcial ou completo) | `{aplicado_em, valores{}}`; inválido → erro `invalid_rules` com `error.erros[]` (lista) e `error.message` (junta com `; `) |
 | `energy_analytics/planner_data` | `from`, `to` (AAAA-MM-DD; invertidos são trocados) | ver abaixo; erros `invalid_date`, `invalid_request` (acima de 366 dias), `energy_not_configured` |
+| `energy_analytics/planner_today` | — | `{date, ate_min, slots[48]}`; cada slot de 30 min é `null` ou `[rede, injetado, solar, carga, descarga, soc]` |
 | `energy_analytics/bills` | — | `{contas[], falhas[], erro}` — `contas.json` sem `instalacao`/`nota_fiscal`; `erro` = `null`\|`"ausente"`\|`"ilegivel"` (não é erro do WS) |
 | `energy_analytics/bills_scan` *(admin)* | — | `{lidas_agora[], falhas[], total}`; pasta inacessível → erro `bills_unavailable` |
 | `energy_analytics/bill_confirm` *(admin)* | `referencia` (`AAAA-MM`) | `{referencia, confirmada: true}`; mês fora do índice → erro `not_found` |

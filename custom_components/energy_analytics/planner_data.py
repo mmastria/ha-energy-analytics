@@ -67,6 +67,46 @@ def horas_de_deltas(rows, d0: dt.date, n: int, ate_idx: int | None = None):
     return h, gaps
 
 
+# ---------------------------------------------------------------- hoje (real)
+def slots_do_dia(rows, soc_rows, lo: float):
+    """Dia real em 48 slots de 30 min. -> (slots, ate_min).
+
+    rows: (coluna 0..4 = g,x,s,c,b, ts, delta) das linhas de 5 min; soc_rows: (ts, SOC medio).
+    Cada slot e' [g,x,s,c,b,soc] (soc None se nao houve amostra) ou None sem linha nenhuma.
+    `ate_min` = minutos desde 00:00 cobertos pela ultima linha de 5 min.
+    """
+    slots = [None] * 48
+    soc = defaultdict(list)
+    ate = 0
+
+    def slot(ts):
+        nonlocal ate
+        seg = ts - lo
+        if not 0 <= seg < 86400:
+            return None
+        ate = max(ate, int(seg // 60) + 5)
+        k = int(seg // 1800)
+        if slots[k] is None:
+            slots[k] = [0.0, 0.0, 0.0, 0.0, 0.0, None]
+        return k
+
+    for col, ts, d in rows:
+        if d is None:
+            continue
+        k = slot(ts)
+        if k is not None:
+            slots[k][col] += max(0.0, float(d))
+    for ts, v in soc_rows:
+        if v is None:
+            continue
+        k = slot(ts)
+        if k is not None:
+            soc[k].append(float(v))
+    for k, vals in soc.items():
+        slots[k][5] = sum(vals) / len(vals)
+    return slots, ate
+
+
 # ---------------------------------------------------------------- previsao
 def _ceu_limpo(solar_por_dia: dict) -> dict:
     """mes -> 3o maior dia de geracao do mes (menos se houver menos de 3 dias)."""
@@ -289,11 +329,12 @@ def custo_por_dia(contas, ha_g_x_por_dia: dict, dias: list):
 
 # ---------------------------------------------------------------- SQL (SOMENTE SELECT)
 # `back` = ancora do lag: ultima amostra ANTES da janela (invariante 4).
-_CTE_DELTAS = f"""
+def _cte_deltas(tabela: str) -> str:
+    return f"""
     WITH raw AS (
         SELECT m.statistic_id AS sid, st.start_ts AS ts,
                CAST(st.sum AS double precision) AS acc
-          FROM {const.TBL_STATISTICS} st
+          FROM {tabela} st
           JOIN {const.TBL_STATISTICS_META} m ON m.id = st.metadata_id
          WHERE m.statistic_id IN :ids
            AND st.start_ts >= :lo AND st.start_ts < :hi
@@ -302,7 +343,7 @@ _CTE_DELTAS = f"""
             SELECT DISTINCT ON (st.metadata_id)
                    m.statistic_id AS sid, st.start_ts AS ts,
                    CAST(st.sum AS double precision) AS acc
-              FROM {const.TBL_STATISTICS} st
+              FROM {tabela} st
               JOIN {const.TBL_STATISTICS_META} m ON m.id = st.metadata_id
              WHERE m.statistic_id IN :ids
                AND st.start_ts < :lo AND st.start_ts >= :back
@@ -313,7 +354,20 @@ _CTE_DELTAS = f"""
           FROM raw
     )
 """
-_SQL_HORAS = _CTE_DELTAS + " SELECT sid, ts, d FROM d WHERE ts >= :lo AND d IS NOT NULL ORDER BY sid, ts"
+
+
+_CTE_DELTAS = _cte_deltas(const.TBL_STATISTICS)
+_SEL_DELTAS = " SELECT sid, ts, d FROM d WHERE ts >= :lo AND d IS NOT NULL ORDER BY sid, ts"
+_SQL_HORAS = _CTE_DELTAS + _SEL_DELTAS
+# mesmo calculo sobre as linhas de 5 min (dia de hoje, antes de a hora fechar)
+_SQL_CINCO_MIN = _cte_deltas(const.TBL_STATISTICS_SHORT_TERM) + _SEL_DELTAS
+_SQL_SOC = f"""
+    SELECT st.start_ts, CAST(st.mean AS double precision)
+      FROM {const.TBL_STATISTICS_SHORT_TERM} st
+      JOIN {const.TBL_STATISTICS_META} m ON m.id = st.metadata_id
+     WHERE m.statistic_id = :ent AND st.start_ts >= :lo AND st.start_ts < :hi
+     ORDER BY st.start_ts
+"""
 
 # soma diaria (dia LOCAL) com o clamp em 0 por hora, igual ao que as horas do payload recebem
 _SQL_DIARIO = _CTE_DELTAS + """
@@ -441,3 +495,26 @@ async def fetch(hass, d_from: dt.date, d_to: dt.date) -> dict:
         return _montar_payload(d_from, n, hours, gaps, fc, util, contas, falhas, erro, ha, dias)
 
     return await hass.async_add_executor_job(_build)
+
+
+async def fetch_hoje(hass) -> dict:
+    """O dia de hoje como aconteceu: {date, ate_min, slots} (ver `slots_do_dia`)."""
+    from . import recorder_db
+    from .energy_tree import async_get_tree
+
+    tz = ZoneInfo(hass.config.time_zone)
+    tree = await async_get_tree(hass)
+    hoje = dt.datetime.now(tz).date()
+    lo, hi = _epoch(hoje, tz), _epoch(hoje + dt.timedelta(days=1), tz)
+    col = {tree.GRID_IN: 0, tree.GRID_OUT: 1, tree.SOLAR: 2, tree.BATT_CHG: 3, tree.BATT_DIS: 4}
+    rows = await recorder_db.query(
+        hass, _SQL_CINCO_MIN, {"ids": list(col), "lo": lo, "hi": hi, "back": lo - 86400},
+        expanding=("ids",))
+    soc_rows = await recorder_db.query(
+        hass, _SQL_SOC, {"ent": const.BATTERY_SOC_ENTITY, "lo": lo, "hi": hi})
+    slots, ate = slots_do_dia(
+        [(col[sid], ts, d) for sid, ts, d in rows if sid in col], soc_rows, lo)
+    return {
+        "date": hoje.isoformat(), "ate_min": ate,
+        "slots": [None if s is None else [None if x is None else round(x, 4) for x in s] for s in slots],
+    }

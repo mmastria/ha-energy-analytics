@@ -70,7 +70,7 @@ runtime**. O que depende do HA (view, entidades, WS) só se prova no `/ea-verify
 uv run python -m py_compile custom_components/energy_analytics/*.py
 uv run python -m json.tool custom_components/energy_analytics/manifest.json >/dev/null
 uv run python -m json.tool hacs.json >/dev/null
-for f in custom_components/energy_analytics/www/{panel,analytics,planner,planner_sim}.js; do node --check "$f"; done
+for f in custom_components/energy_analytics/www/{panel,analytics,planner,planner_sim,planner_day}.js; do node --check "$f"; done
 
 # testes unitários (partes puras: contas, regras, planner_data, simulação)
 uv run python -m unittest discover -s tests -v
@@ -120,6 +120,7 @@ custom_components/energy_analytics/    a integração (19 .py + services.yaml + 
   www/analytics.js      o painel original, movido sem mudança de lógica (invariantes 7b–11, H1)
   www/planner.js        aba Planner (tabelas, regras, contas, upload)
   www/planner_sim.js    porte do sim.js do protótipo (paridade numérica)
+  www/planner_day.js    resumo do dia real por faixa (tabela Acompanhamento)
   www/echarts.esm.min.js   ECharts 5.6.1 ESM vendorizado (~1 MB, sem CDN; só o Analytics usa)
 tests/                 test_*.py (unittest, sem HA) + js/sim.test.mjs (node --test) + fixtures sintéticas
 hacs.json  pyproject.toml  README.md  .github/workflows/validate.yml

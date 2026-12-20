@@ -33,6 +33,41 @@ def _conta(ref, ini, fim, kwh=500.0, inj=300.0, c=1.0, i=0.8, bc=0.0, bi=0.0, ci
     }
 
 
+class SlotsDoDia(unittest.TestCase):
+    LO = 1_000_000.0
+
+    def _ts(self, h, m):
+        return self.LO + h * 3600 + m * 60
+
+    def test_cinco_minutos_viram_slots_de_meia_hora(self):
+        rows = [(0, self._ts(0, m), 0.1) for m in range(0, 40, 5)]
+        rows += [(2, self._ts(0, 35), 0.4)]
+        slots, ate = pd.slots_do_dia(rows, [], self.LO)
+        self.assertEqual(len(slots), 48)
+        self.assertAlmostEqual(slots[0][0], 0.6)
+        self.assertAlmostEqual(slots[1][0], 0.2)
+        self.assertAlmostEqual(slots[1][2], 0.4)
+        self.assertIsNone(slots[2])
+        self.assertEqual(ate, 40)
+
+    def test_soc_e_a_media_do_slot_e_delta_negativo_vira_zero(self):
+        rows = [(4, self._ts(1, 0), -2.0), (4, self._ts(1, 5), 0.5), (0, self._ts(1, 0), None)]
+        soc = [(self._ts(1, 0), 80.0), (self._ts(1, 5), 90.0), (self._ts(1, 10), None)]
+        slots, ate = pd.slots_do_dia(rows, soc, self.LO)
+        self.assertEqual(slots[2], [0.0, 0.0, 0.0, 0.0, 0.5, 85.0])
+        self.assertEqual(ate, 70)
+
+    def test_dia_sem_nenhuma_linha(self):
+        slots, ate = pd.slots_do_dia([], [], self.LO)
+        self.assertEqual(slots, [None] * 48)
+        self.assertEqual(ate, 0)
+
+    def test_linha_de_outro_dia_nao_entra(self):
+        slots, ate = pd.slots_do_dia([(0, self.LO - 300, 1.0), (0, self.LO + 86400, 1.0)], [], self.LO)
+        self.assertEqual(slots, [None] * 48)
+        self.assertEqual(ate, 0)
+
+
 class Horas(unittest.TestCase):
     def test_horas_ok(self):
         rows = [(c, h, 1.0 + c) for h in range(48) for c in range(5)]

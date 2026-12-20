@@ -9,7 +9,7 @@ PANEL_ICON = "mdi:chart-bell-curve-cumulative"
 PANEL_ELEMENT = "energy-analytics-panel"
 STATIC_URL = "/energy_analytics_static"
 # Versao do manifest.json (cache-busting `?v=` do module_url). Manter igual: tests/test_const.py confere.
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 
 # Opcoes
 CONF_MAX_DAYS = "max_days"
@@ -51,3 +51,6 @@ FORECAST_ENTITY = "sensor.solcast_pv_forecast_forecast_tomorrow"
 
 # Circuitos de backup do inversor (hardcode da instancia; nao estao no painel de Energia).
 BACKUP_ENTITIES = ("sensor.djt_pvac_110_energy", "sensor.djt_pvac_220_energy")
+
+# Carga (SOC, %) do conjunto de baterias, para o SOC real do dia (hardcode da instancia).
+BATTERY_SOC_ENTITY = "sensor.batteries_state_of_capacity"

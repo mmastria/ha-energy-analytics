@@ -10,13 +10,17 @@
  * Não usa ECharts (tabelas bastam).
  */
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
-const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + new URL(import.meta.url).search, import.meta.url).href);
+const Q = new URL(import.meta.url).search;
+const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
+const {resumoDoDia, grupoDaData} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
 // Espelho de PLANNER_MAX_DAYS (const.py): manter igual. O Planner NÃO usa o `max_days` das opções.
 const PLANNER_MAX_DAYS = 366;
 const MIN_DATE_FALLBACK = '2024-01-01';
+const HOJE_MS = 5 * 60 * 1000;            // o recorder fecha uma linha nova a cada 5 min
+const FAIXA_TR = ['', '', '', 'i', 'p', 'i', ''];   // destaque intermediário/ponta por faixa
 
 /* ---------- textos das regras (cópia do SPEC do artifact; "SOC meta", nunca "SOC máximo") ---- */
 const SPEC = [
@@ -113,6 +117,13 @@ const STYLE = `
   .main tr.tot td,.main tr.tot th{font-weight:700;border-top:2px solid var(--divider)}
   .main tr.money td,.main tr.year td{text-align:left;white-space:normal}
   .main tr.money td span,.main tr.year td span{color:var(--fg-dim)}
+  table.main.acomp{min-width:820px}
+  .acomp th.band{min-width:170px}
+  .acomp .plan{display:inline-block;min-width:3.4em;text-align:right}
+  .acomp .real{display:inline-block;min-width:3.4em;text-align:right;margin-left:10px;color:#7fd4ff;font-weight:700}
+  .acomp .parcial .real{font-style:italic;font-weight:400}
+  .acomp .nd{color:var(--fg-dim);font-weight:400}
+  .acomp th.band em{font-style:italic;color:#7fd4ff;font-size:11px;margin-left:6px}
   .leg{display:flex;gap:18px;margin:8px 0;color:var(--fg-dim);font-size:12px}
   .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid var(--divider)}
   .kyear{font-size:15px;margin:12px 0}
@@ -169,6 +180,15 @@ const TEMPLATE = `
   <h2>Estimado base anual</h2>
   <div id="money"></div>
 
+  <h2>Acompanhamento</h2>
+  <p class="dim">Em cada célula, o <b>planejado</b> (média por dia da tabela Estatística, no grupo do mês de hoje) e, em <b style="color:#7fd4ff">azul</b>, o que <b>aconteceu hoje</b>. Em itálico, a faixa ainda em andamento.</p>
+  <div class="bar" style="margin:0 0 8px">
+    <button type="button" id="todayBtn" class="sec">Atualizar</button>
+    <span class="status" id="todayInfo" role="status"></span>
+  </div>
+  <div id="todayMsg"></div>
+  <div class="card"><table class="main acomp" id="today"></table></div>
+
   <h2>Contas da EDP</h2>
   <div class="bar" style="margin-top:0">
     <button type="button" id="upload">Enviar conta</button>
@@ -218,6 +238,9 @@ class EnergyPlannerView extends HTMLElement {
     this.V = {};                 // valores em edição
     this.aplicadoEm = null;
     this.D = null;               // payload de planner_data
+    this.R = null;               // resultado do simulate() em tela
+    this.T = null;               // payload de planner_today
+    this._seqHoje = 0; this._hojeTimer = null;
     this.bills = [];
     this.meta = {min_date: MIN_DATE_FALLBACK, today: null};
     this.from = ''; this.to = '';
@@ -236,10 +259,11 @@ class EnergyPlannerView extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>${TEMPLATE}`;
     this._wire();
     this._init();
+    this._hojeTimer = setInterval(() => { if (!document.hidden) this._loadToday(); }, HOJE_MS);
   }
 
   disconnectedCallback() {
-    clearTimeout(this._runTimer); clearTimeout(this._dtTimer);
+    clearTimeout(this._runTimer); clearTimeout(this._dtTimer); clearInterval(this._hojeTimer);
     this._booted = false;
   }
 
@@ -264,6 +288,7 @@ class EnergyPlannerView extends HTMLElement {
     this.$('upload').addEventListener('click', () => this.$('file').click());
     this.$('file').addEventListener('change', () => this._upload());
     this.$('scan').addEventListener('click', () => this._scan());
+    this.$('todayBtn').addEventListener('click', () => this._loadToday());
     this.$('bills').addEventListener('click', e => {
       const b = e.target.closest('button[data-ref]');
       if (b) this._confirmBill(b.dataset.ref, b);
@@ -296,6 +321,7 @@ class EnergyPlannerView extends HTMLElement {
     this.$('status').textContent = '';
     this._loadBills();
     this._loadData();
+    this._loadToday();
   }
 
   /* ---------- selo e regras ------------------------------------------------------------------ */
@@ -463,7 +489,8 @@ class EnergyPlannerView extends HTMLElement {
       this.D = D;
     } catch (err) {
       if (seq !== this._seq) return;
-      this.D = null;
+      this.D = null; this.R = null;
+      this._renderToday();
       this.$('loadMsg').innerHTML = `<div class="msg bad" role="alert">Não foi possível carregar o período: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
       this.$('status').textContent = '';
       this.$('main').innerHTML = ''; this.$('money').innerHTML = ''; this.$('notes').innerHTML = '';
@@ -471,6 +498,24 @@ class EnergyPlannerView extends HTMLElement {
     }
     this.$('status').textContent = '';
     this._run();
+  }
+
+  async _loadToday() {
+    const seq = ++this._seqHoje;
+    try {
+      const T = await this._ws('planner_today');
+      if (seq !== this._seqHoje) return;
+      this.T = T;
+    } catch (err) {
+      if (seq !== this._seqHoje) return;
+      this.T = null;
+      this.$('todayInfo').textContent = '';
+      this.$('todayMsg').innerHTML = `<div class="msg bad" role="alert">Não foi possível ler o dia de hoje: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
+      this.$('today').innerHTML = '';
+      return;
+    }
+    this.$('todayMsg').innerHTML = '';
+    this._renderToday();
   }
 
   /* ---------- simulação ---------------------------------------------------------------------- */
@@ -500,13 +545,16 @@ class EnergyPlannerView extends HTMLElement {
     clearTimeout(this._runTimer);
     this.$('status').textContent = '';
     const val = this._refreshRuleState();
+    this.R = null;
     if (!this.D || !this.D.n) {
+      this._renderToday();
       if (this.D) this.$('loadMsg').innerHTML = '<div class="msg warn">Nenhum dia no período.</div>';
       return;
     }
     if (val.geral.length) {          // SOC mínimo >= SOC meta: aviso já está em ruleMsg; não simula
       this.$('main').innerHTML = ''; this.$('money').innerHTML = '';
       this.$('notes').innerHTML = `<div class="msg bad">${val.geral.map(esc).join('<br>')}</div>`;
+      this._renderToday();
       return;
     }
     let r;
@@ -521,7 +569,9 @@ class EnergyPlannerView extends HTMLElement {
       this.$('apply').disabled = true;
       return;
     }
+    this.R = r;
     this._renderMain(r);
+    this._renderToday();
     this._renderMoney(r);
     this._renderNotes(r);
   }
@@ -533,7 +583,7 @@ class EnergyPlannerView extends HTMLElement {
       `<th scope="col" class="${g[0]} soc">SOC</th><th scope="col" class="${g[0]}">autonomia</th>`).join('');
     let body = '';
     BANDS.forEach(([l, h], bi) => {
-      const tr = ['', '', '', 'i', 'p', 'i', ''][bi];
+      const tr = FAIXA_TR[bi];
       body += `<tr class="${tr}"><th scope="row" class="band"><b>${l}</b><span>${h}</span></th>` + GROUPS.map((g, gi) => {
         const t = r.T[gi][bi], n = r.days[gi], a = r.auto[gi][bi];
         const ok = n > 0 && t[5] > 0;
@@ -554,6 +604,58 @@ class EnergyPlannerView extends HTMLElement {
     const d = x => br(allN ? x / allN : 0, 1);
     body += `<tr class="year"><th scope="row" class="band"><b>Σ</b><span>Total dos 3 grupos</span></th><td colspan="18">grid <b>${br(tot[0])}</b><span> (${d(tot[0])}/dia)</span> · casa <b>${br(tot[1])}</b><span> (${d(tot[1])})</span> · solar <b>${br(tot[2])}</b><span> (${d(tot[2])})</span> · injetado <b>${br(tot[3])}</b><span> (${d(tot[3])})</span> · em ${allN} dias</td></tr>`;
     this.$('main').innerHTML = `<thead><tr><th rowspan="2" scope="col" class="band">Faixa e horário</th>${head1}</tr><tr>${head2}</tr></thead><tbody>${body}</tbody>`;
+  }
+
+  // Acompanhamento: por faixa, a média por dia do grupo do mês de hoje (planejado) x o dia real.
+  _renderToday() {
+    const T = this.T;
+    if (!T) { this.$('today').innerHTML = ''; return; }
+    const r = this.R, gi = grupoDaData(T.date, GROUPS), g = GROUPS[gi];
+    const n = r ? r.days[gi] : 0;
+    const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    this.$('todayInfo').textContent = T.ate_min ? `${dmy(T.date)} · dados até ${hhmm(T.ate_min)}` : `${dmy(T.date)} · ainda sem dados hoje`;
+    const etaInv = this._spec.eficiencia_inversor ? this._rulesForSim().etaInv : 1;
+    const dia = resumoDoDia(T, etaInv, BANDS);
+
+    const nd = '<span class="nd">—</span>';
+    const cell = (cls, plan, real, fmt) =>
+      `<td class="${cls}"><span class="plan">${Number.isFinite(plan) ? fmt(plan) : '—'}</span>` +
+      `<span class="real">${Number.isFinite(real) ? fmt(real) : nd}</span></td>`;
+    const kwh = x => br(x, 1), pct = x => br(x) + '%';
+    const linha = (rot, real, plan, tr) => {
+      const p = real.estado === 'parcial' ? ' parcial' : '';
+      const celulas = [plan.g, plan.casa, plan.s, plan.x].map((v, j) =>
+        cell(`${g[0]}${j === 0 ? ' grid' : ''}${p}`, v, [real.g, real.casa, real.s, real.x][j], kwh)).join('') +
+        cell(`${g[0]} soc${p}`, plan.soc, real.soc ?? NaN, pct) +
+        cell(`${g[0]}${p}`, plan.auto, plan.autoReal, hm);
+      return `<tr class="${tr}"><th scope="row" class="band">${rot}${p ? '<em>em andamento</em>' : ''}</th>${celulas}</tr>`;
+    };
+    const med = (bi, j) => n ? r.T[gi][bi][j] / n : NaN;
+
+    let body = '';
+    BANDS.forEach(([l, h], bi) => {
+      const real = dia.faixas[bi], temPlano = n > 0 && r.T[gi][bi][5] > 0;
+      body += linha(`<b>${l}</b><span>${h}</span>`, real, {
+        g: med(bi, 0), casa: med(bi, 1), s: med(bi, 2), x: med(bi, 3),
+        soc: temPlano ? r.auto[gi][bi].soc : NaN,
+        auto: temPlano ? r.auto[gi][bi].h : NaN,
+        autoReal: r && real.soc !== null && n > 0 ? r.autonomia(gi, bi, real.soc) : NaN,
+      }, FAIXA_TR[bi]);
+    });
+    const soma = j => n ? r.T[gi].reduce((a, t) => a + t[j], 0) / n : NaN;
+    const peso = r ? r.T[gi].reduce((a, t) => a + t[5], 0) : 0;
+    body += linha('<b>Σ</b><span>Total do dia</span>', dia.total, {
+      g: soma(0), casa: soma(1), s: soma(2), x: soma(3),
+      soc: n && peso ? r.T[gi].reduce((a, t) => a + t[4], 0) / peso : NaN,
+      auto: NaN, autoReal: NaN,
+    }, 'tot');
+
+    const head = '<th scope="col" class="' + g[0] + ' grid">grid</th>' + ['casa', 'solar', 'injetado'].map(x => `<th scope="col" class="${g[0]}">${x}</th>`).join('') +
+      `<th scope="col" class="${g[0]} soc">SOC</th><th scope="col" class="${g[0]}">autonomia</th>`;
+    this.$('today').innerHTML = `<thead><tr><th rowspan="2" scope="col" class="band">Faixa e horário</th>` +
+      `<th colspan="6" scope="colgroup" class="${g[0]} grp">${g[1]} <span>(${g[2]}) · planejado sobre ${n} dias</span></th></tr><tr>${head}</tr></thead><tbody>${body}</tbody>`;
+    if (r && !n) this.$('todayMsg').innerHTML = `<div class="msg warn">O período escolhido não tem dias dos meses do grupo ${esc(g[1])}: sem planejado.</div>`;
+    else this.$('todayMsg').innerHTML = '';
   }
 
   // Estimado base anual = período simulado + média diária do último mês × dias que faltam para 365.

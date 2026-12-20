@@ -26,7 +26,7 @@ cd ~/wrk/ha-energy-analytics
 uv run python -m py_compile custom_components/energy_analytics/*.py
 uv run python -m json.tool custom_components/energy_analytics/manifest.json >/dev/null
 uv run python -m json.tool hacs.json >/dev/null
-for f in custom_components/energy_analytics/www/{panel,analytics,planner,planner_sim}.js; do node --check "$f"; done
+for f in custom_components/energy_analytics/www/{panel,analytics,planner,planner_sim,planner_day}.js; do node --check "$f"; done
 uv run python -m unittest discover -s tests
 node --test
 ```

@@ -28,7 +28,7 @@ def async_register(hass: HomeAssistant) -> None:
     """Registra os comandos. Re-registrar sobrescreve o handler — seguro no reload."""
     websocket_api.async_register_command(hass, ws_tree)
     websocket_api.async_register_command(hass, ws_series)
-    for cmd in (ws_planner_data, ws_planner_rules, ws_planner_apply,
+    for cmd in (ws_planner_data, ws_planner_today, ws_planner_rules, ws_planner_apply,
                 ws_bills, ws_bills_scan, ws_bill_confirm):
         websocket_api.async_register_command(hass, cmd)
 
@@ -108,6 +108,18 @@ async def ws_planner_data(hass: HomeAssistant, connection, msg) -> None:
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_request", str(err))
         return
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "energy_not_configured", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/planner_today"})
+@websocket_api.async_response
+async def ws_planner_today(hass: HomeAssistant, connection, msg) -> None:
+    """O dia de hoje como aconteceu, em slots de 30 min (tabela Acompanhamento)."""
+    try:
+        result = await planner_data.fetch_hoje(hass)
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "energy_not_configured", str(err))
         return

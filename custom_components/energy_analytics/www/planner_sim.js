@@ -3,7 +3,8 @@
 //  - R.socMax ("SOC meta") e R.socMin chegam como FRAÇÃO (0.95); internamente a simulação trabalha em % (como o protótipo).
 //  - D.cost === null => rsC, rsB e dec = null e fixed = null (sem exceção).
 //  - SOC mínimo >= SOC meta => retorna {invalid:true, motivo} sem simular (a UI mostra o aviso).
-//  - Saídas extras (aditivas): socEnd (SOC final, %) e disByHour (descarga total por hora do dia, kWh).
+//  - Saídas extras (aditivas): socEnd (SOC final, %), disByHour (descarga total por hora do dia, kWh)
+//    e autonomia(grupo, faixa, SOC %) -> horas, a mesma conta de `auto`, usada no SOC real de hoje.
 export const BANDS=[['a','00:00 – 09:00',0],['b','09:00 – 12:00',9],['c','12:00 – 16:30',12],['d','16:30 – 17:30',16.5],['e','17:30 – 20:30',17.5],['f','20:30 – 21:30',20.5],['g','21:30 – 00:00',21.5]];
 const W=[{0:1,1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1},{9:1,10:1,11:1},{12:1,13:1,14:1,15:1,16:.5},{16:.5,17:.5},{17:.5,18:1,19:1,20:.5},{20:.5,21:.5},{21:.5,22:1,23:1}];
 export const GROUPS=[['alto','Alto','dez, jan, fev, jun',[12,1,2,6]],['medio','Médio','mar, jul',[3,7]],['baixo','Baixo','abr, mai, ago, set, out, nov',[4,5,8,9,10,11]]];
@@ -80,8 +81,9 @@ export function simulate(D,R0){
     if(hasCost&&m===12)dec.n++;
   }
   // autonomia: só bateria, consumo dos circuitos de backup a partir do início de cada faixa
-  const auto=T.map((rows,gi)=>rows.map((t,bi)=>{const so=t[4]/t[5];let e=Math.max(0,(so-R.socMin)*acPct),tm=BANDS[bi][2],hrs=0;
+  const autonomia=(gi,bi,so)=>{let e=Math.max(0,(so-R.socMin)*acPct),tm=BANDS[bi][2],hrs=0;
     while(e>0&&hrs<48){const h=Math.floor(tm)%24,step=Math.min(1-(tm%1),1);const use=gp[gi].p[h]*step;if(use>=e){hrs+=step*e/use;e=0}else{e-=use;hrs+=step;tm+=step}}
-    return {soc:so,h:hrs}}));
-  return {sunList,T,days,rsC,rsB,dec,auto,chg,dis,minSoc,fullBy,sunSoc:sumSunSoc.map((x,i)=>x/days[i]),sr,fixed:hasCost?(D.fixed??null):null,socEnd:soc,disByHour};
+    return hrs};
+  const auto=T.map((rows,gi)=>rows.map((t,bi)=>{const so=t[4]/t[5];return {soc:so,h:autonomia(gi,bi,so)}}));
+  return {sunList,T,days,rsC,rsB,dec,auto,autonomia,chg,dis,minSoc,fullBy,sunSoc:sumSunSoc.map((x,i)=>x/days[i]),sr,fixed:hasCost?(D.fixed??null):null,socEnd:soc,disByHour};
 }

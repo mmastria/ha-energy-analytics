@@ -50,7 +50,7 @@ E: **a linha de média desenha SEMPRE `m.curve`**, nunca `m.points` (**7b**). Os
 ## Depois de editar
 
 ```bash
-for f in custom_components/energy_analytics/www/{panel,analytics,planner,planner_sim}.js; do node --check "$f"; done
+for f in custom_components/energy_analytics/www/{panel,analytics,planner,planner_sim,planner_day}.js; do node --check "$f"; done
 node --test        # mexeu em planner_sim.js? (não use `node --test tests/js/`: falha no Node 22)
 ```
 Depois `/ea-deploy` (o navegador cacheia: recarregue com cache desligado, ou confirme que o arquivo
