@@ -200,14 +200,12 @@ export function grupoDoEstimado(modo, ancora, GROUPS) {
   return modo === 'ano' ? null : GROUPS[grupoDaData(ancora, GROUPS)][0];
 }
 
-// Faixa do eixo do grid: do menor ao maior valor das séries, com folga (25% da amplitude) dos dois
-// lados, arredondada ao passo do eixo. Nunca começa abaixo de zero.
+// Faixa do eixo do grid: do menor ao maior valor do período mostrado, com folga de 10% da amplitude
+// dos dois lados (o mínimo pode ficar pouco abaixo de zero, para a linha não grudar no eixo).
 export function faixaEixo(series) {
   const v = series.flat().map(p => p[1]).filter(Number.isFinite);
-  if (!v.length) return {min: 0, max: 1, interval: 0.2};
-  const lo = Math.min(...v), hi = Math.max(...v), folga = Math.max((hi - lo) * 0.25, 0.1);
-  const interval = [0.1, 0.2, 0.5, 1, 2, 5, 10].find(x => (hi - lo + 2 * folga) / x <= 7) || 20;
+  if (!v.length) return {min: 0, max: 1};
+  const lo = Math.min(...v), hi = Math.max(...v), folga = (hi - lo) * 0.1 || 0.1;
   const arred = x => Math.round(x * 100) / 100;
-  return {min: arred(Math.max(0, Math.floor((lo - folga) / interval) * interval)),
-          max: arred(Math.ceil((hi + folga) / interval) * interval), interval};
+  return {min: arred(lo - folga), max: arred(hi + folga)};
 }

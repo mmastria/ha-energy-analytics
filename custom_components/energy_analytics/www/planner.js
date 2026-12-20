@@ -905,7 +905,7 @@ class EnergyPlannerView extends HTMLElement {
       yAxis: [{type: 'value', min: 0, max: 100, interval: 25, axisLabel: {color: COR.eixo, formatter: '{value}%'},
                splitLine: {lineStyle: {color: COR.grade}}},
               {type: 'value', show: grid, ...faixaEixo([s.gridEstimado, s.gridReal]), splitLine: {show: false},
-               axisLabel: {color: COR.eixo, formatter: v => br(v, 1)}, name: 'kWh', nameTextStyle: {color: COR.eixo}}],
+               axisLabel: {color: COR.eixo, formatter: v => br(v, 1), showMinLabel: false, showMaxLabel: false}, name: 'kWh', nameTextStyle: {color: COR.eixo}}],
       series: [
         linha('Estimado', corEst, s.estimado, {z: 2, areaStyle: {color: corEst, opacity: 0.14}}),
         linha('Real', COR.real, modo === 'dia' ? suavizar(s.real, 10) : s.real, {z: 3, lineStyle: {width: 3, color: COR.real}}),

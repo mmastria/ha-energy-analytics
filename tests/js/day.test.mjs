@@ -242,10 +242,9 @@ test('grid por hora: estimado do grupo e real somando as duas meias horas', () =
   assert.deepEqual(m.gridReal[0], [30, 3]);                // média de 2 e 4 kWh
 });
 
-test('o eixo do grid abraça os dados com folga dos dois lados', () => {
-  assert.deepEqual(faixaEixo([[[0, 1.2], [60, 2.8]], [[0, 2]]]), {min: 0.5, max: 3.5, interval: 0.5});
-  const perto0 = faixaEixo([[[0, 0], [60, 0.3]]]);
-  assert.equal(perto0.min, 0);                             // nunca negativo
-  assert.ok(perto0.max > 0.3);
-  assert.deepEqual(faixaEixo([[]]), {min: 0, max: 1, interval: 0.2});
+test('o eixo do grid vai do mínimo ao máximo do período, com folga pequena', () => {
+  assert.deepEqual(faixaEixo([[[0, 1], [60, 3]], [[0, 2]]]), {min: 0.8, max: 3.2});
+  assert.deepEqual(faixaEixo([[[0, 0], [60, 2]]]), {min: -0.2, max: 2.2});   // zero não gruda no eixo
+  assert.deepEqual(faixaEixo([[[0, 1.5], [60, 1.5]]]), {min: 1.4, max: 1.6});
+  assert.deepEqual(faixaEixo([[]]), {min: 0, max: 1});
 });
