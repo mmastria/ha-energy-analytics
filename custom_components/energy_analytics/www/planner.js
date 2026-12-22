@@ -12,7 +12,7 @@
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, socNaCurva} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -122,7 +122,7 @@ const STYLE = `
   .main tr.tot td,.main tr.tot th{font-weight:700;border-top:2px solid var(--divider)}
   .main tr.money td,.main tr.year td{text-align:left;white-space:normal}
   .main tr.money td span,.main tr.year td span{color:var(--fg-dim)}
-  table.main.acomp{min-width:820px}
+  table.main.acomp{min-width:980px}
   .acomp th.band{min-width:170px}
   .acomp th.band em{font-style:normal;color:var(--fg-dim);font-size:11px;margin-left:6px}
   select{background:var(--card2);color:var(--fg);border:1px solid var(--divider);border-radius:6px;padding:6px 8px;font:inherit}
@@ -163,7 +163,7 @@ const TEMPLATE = `
 <main>
 <section id="pageAcomp">
   <h1>Acompanhamento</h1>
-  <p class="dim">Em cada célula, o valor <b>real</b> e, entre parênteses, o <b>estimado</b> (a média por dia da tabela Estatística, no grupo do mês de cada dia). No dia, kWh do dia; no mês e no ano, a <b>média por dia</b>. Até 31/12/2026 a base do estimado são os últimos 365 dias; de 2027 em diante, o ano de 2026.</p>
+  <p class="dim">Em cada célula, o valor <b>real</b> e, entre parênteses, o <b>estimado</b> (a média por dia da tabela Estatística, no grupo do mês de cada dia). No dia, kWh do dia; no mês e no ano, a <b>média por dia</b>. Até 31/12/2026 a base do estimado são os últimos 365 dias; de 2027 em diante, o ano de 2026. <b>SOC mín</b> e <b>SOC final</b> são o menor e o último SOC da faixa (na faixa em andamento, o atual). <b>Autonomia média</b> parte do SOC médio no início da faixa; <b>autonomia final</b> parte do SOC final no fim da faixa (na faixa em andamento, agora).</p>
   <div class="bar" style="margin:0 0 8px">
     <button type="button" id="prevDay" class="sec" title="anterior" aria-label="anterior">◀</button>
     <label class="f" id="pickDay">Data <input type="date" id="day"></label>
@@ -754,14 +754,19 @@ class EnergyPlannerView extends HTMLElement {
       const peso = r.T[gi].reduce((a, t) => a + t[5], 0);
       return peso ? r.T[gi].reduce((a, t) => a + t[4], 0) / peso : NaN;
     };
+    // SOC mínimo e final estimados: da curva horária média do grupo (socHora)
+    const socCurva = (gi, ini, fim) => (r && r.days[gi] ? socNaCurva(r.socHora[gi], ini, fim) : {min: NaN, fim: NaN});
     return {
-      socDia,
+      socDia, socCurva,
       gridHora: r && r.gridHora, socHora: r ? r.socHora.map((c, gi) => (r.days[gi] ? c : c.map(() => NaN))) : null,
       faixa: (gi, bi) => {
         const n = r ? r.days[gi] : 0;
         if (!n || !r.T[gi][bi][5]) return null;
         const t = r.T[gi][bi];
-        return {g: t[0] / n, casa: t[1] / n, s: t[2] / n, x: t[3] / n, soc: r.auto[gi][bi].soc, auto: r.auto[gi][bi].h};
+        const c = socCurva(gi, BANDS[bi][2] * 60, bi + 1 < BANDS.length ? BANDS[bi + 1][2] * 60 : 1440);
+        const fimH = bi + 1 < BANDS.length ? BANDS[bi + 1][2] : 24;
+        return {g: t[0] / n, casa: t[1] / n, s: t[2] / n, x: t[3] / n, soc: r.auto[gi][bi].soc, socMin: c.min, socFim: c.fim, auto: r.auto[gi][bi].h,
+                autoFim: Number.isFinite(c.fim) ? r.autonomiaEm(gi, fimH, c.fim) : NaN};
       },
     };
   }
@@ -775,7 +780,8 @@ class EnergyPlannerView extends HTMLElement {
     const etaInv = this._spec.eficiencia_inversor ? this._rulesForSim(fixa ? this.A : this.V).etaInv : 1;
     const plano = this._plano(r);
     const res = resumoDoPeriodo(days, etaInv, BANDS, GROUPS, plano,
-      (gi, bi, soc) => (r && r.days[gi] ? r.autonomia(gi, bi, soc) : NaN), {media: modo !== 'dia'});
+      (gi, bi, soc) => (r && r.days[gi] ? r.autonomia(gi, bi, soc) : NaN),
+      {media: modo !== 'dia', autoEm: (gi, h, soc) => (r && r.days[gi] ? r.autonomiaEm(gi, h, soc) : NaN)});
 
     // cabeçalho: um grupo (dia e mês) ou os grupos que o período atravessa (ano)
     const unico = res.grupos.length === 1 ? res.grupos[0] : null;
@@ -791,8 +797,9 @@ class EnergyPlannerView extends HTMLElement {
     const linha = (rot, f, tr, semAuto) => {
       const celulas = ['g', 'casa', 's', 'x'].map((c, j) =>
         celula(`${cls}${j === 0 ? ' grid' : ''}`, f.real[c], f.plano[c], kwh)).join('') +
-        celula(`${cls} soc`, f.real.soc, f.plano.soc, pct) +
-        (semAuto ? `<td class="${cls} z">—</td>` : celula(cls, f.real.auto, f.plano.auto, hm));
+        celula(`${cls} soc`, f.real.socMin, f.plano.socMin, pct) + celula(cls, f.real.socFim, f.plano.socFim, pct) +
+        (semAuto ? `<td class="${cls} z">—</td><td class="${cls} z">—</td>`
+          : celula(cls, f.real.auto, f.plano.auto, hm) + celula(cls, f.real.autoFim, f.plano.autoFim, hm));
       const andando = f.estado === 'parcial' ? '<em>em andamento</em>' : '';
       return `<tr class="${tr}"><th scope="row" class="band">${rot}${andando}</th>${celulas}</tr>`;
     };
@@ -801,9 +808,9 @@ class EnergyPlannerView extends HTMLElement {
     body += linha(`<b>Σ</b><span>${modo === 'dia' ? 'Total do dia' : `Média por dia do ${modo === 'mes' ? 'mês' : 'ano'}`}</span>`, res.total, 'tot', true);
 
     const head = `<th scope="col" class="${cls} grid">grid</th>` + ['casa', 'solar', 'injetado'].map(x => `<th scope="col" class="${cls}">${x}</th>`).join('') +
-      `<th scope="col" class="${cls} soc">SOC</th><th scope="col" class="${cls}">autonomia</th>`;
+      `<th scope="col" class="${cls} soc">SOC mín</th><th scope="col" class="${cls}">SOC final</th><th scope="col" class="${cls}">autonomia média</th><th scope="col" class="${cls}">autonomia final</th>`;
     this.$('today').innerHTML = `<thead><tr><th rowspan="2" scope="col" class="band">Faixa e horário</th>` +
-      `<th colspan="6" scope="colgroup" class="${cls} grp">${titulo}</th></tr><tr>${head}</tr></thead><tbody>${body}</tbody>`;
+      `<th colspan="8" scope="colgroup" class="${cls} grp">${titulo}</th></tr><tr>${head}</tr></thead><tbody>${body}</tbody>`;
 
     const val = this._validate();
     const semPlano = r ? res.grupos.filter(gi => !r.days[gi]).map(gi => GROUPS[gi][1]) : [];
@@ -910,6 +917,11 @@ class EnergyPlannerView extends HTMLElement {
         linha('Estimado', corEst, s.estimado, {z: 2, areaStyle: {color: corEst, opacity: 0.14}}),
         linha('Real', COR.real, modo === 'dia' ? suavizar(s.real, 10) : s.real, {z: 3, lineStyle: {width: 3, color: COR.real}}),
         ...(grid ? [fina('Grid estimado', COR.gridEst, s.gridEstimado), fina('Grid real', COR.gridReal, s.gridReal)] : []),
+        // divisas das faixas a–g (início de cada faixa depois da primeira), tracejado fino; fora da legenda e do tooltip
+        {name: 'Faixas', type: 'line', data: [], silent: true, tooltip: {show: false},
+         markLine: {silent: true, symbol: 'none', label: {show: false}, animation: false,
+                    lineStyle: {color: COR.eixo, width: 1, type: 'dashed', opacity: 0.6},
+                    data: BANDS.slice(1).map(b => ({xAxis: b[2] * 60}))}},
       ],
     };
   }

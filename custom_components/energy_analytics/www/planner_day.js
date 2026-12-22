@@ -9,8 +9,8 @@ export function grupoDaData(iso, GROUPS) {
 }
 
 function somar(slots, ini, fim, ateMin, etaInv) {
-  if (ateMin <= ini * 30) return {estado: 'futuro', g: null, casa: null, s: null, x: null, soc: null, k: 0};
-  const r = {estado: ateMin >= fim * 30 ? 'completo' : 'parcial', g: 0, casa: 0, s: 0, x: 0, soc: null, k: 0, nSoc: 0};
+  if (ateMin <= ini * 30) return {estado: 'futuro', g: null, casa: null, s: null, x: null, soc: null, socMin: null, socFim: null, k: 0};
+  const r = {estado: ateMin >= fim * 30 ? 'completo' : 'parcial', g: 0, casa: 0, s: 0, x: 0, soc: null, socMin: null, socFim: null, k: 0, nSoc: 0};
   let soma = 0, n = 0;
   for (let k = ini; k < fim; k++) {
     if (!slots[k]) continue;
@@ -18,7 +18,11 @@ function somar(slots, ini, fim, ateMin, etaInv) {
     r.k++;
     r.g += g; r.x += x; r.s += s;
     r.casa += Math.max(0, g - x + etaInv * (s + b - c));   // mesma conta da casa no simulate()
-    if (soc !== null) { soma += soc; n++; }
+    if (soc !== null) {
+      soma += soc; n++;
+      r.socMin = r.socMin === null ? soc : Math.min(r.socMin, soc);
+      r.socFim = soc;                     // o último slot com SOC (na faixa em andamento, o atual)
+    }
   }
   if (n) r.soc = soma / n;
   r.nSoc = n;
@@ -28,7 +32,31 @@ function somar(slots, ini, fim, ateMin, etaInv) {
 export function resumoDoDia(dia, etaInv, BANDS) {
   const ate = dia.ate_min;
   const faixas = BANDS.map((b, i) => somar(dia.slots, b[2] * 2, i + 1 < BANDS.length ? BANDS[i + 1][2] * 2 : 48, ate, etaInv));
-  return {faixas, total: somar(dia.slots, 0, 48, ate, etaInv)};
+  const total = somar(dia.slots, 0, 48, ate, etaInv);
+  // SOC mínimo e final: com a curva fina do dia (só no pedido de um dia), pelas leituras dela; senão
+  // pelos slots de 30 min. A média (soc, que a autonomia usa) continua saindo dos slots.
+  if (dia.soc && dia.soc.length) {
+    const fino = (r, ini, fim) => {
+      const v = dia.soc.filter(([x, y]) => x >= ini && x < fim && y !== null && y !== undefined);
+      if (r.estado === 'futuro' || !v.length) return;
+      r.socMin = Math.min(...v.map(p => p[1]));
+      r.socFim = v[v.length - 1][1];
+    };
+    BANDS.forEach((b, i) => fino(faixas[i], b[2] * 60, i + 1 < BANDS.length ? BANDS[i + 1][2] * 60 : 1440));
+    fino(total, 0, 1440);
+  }
+  return {faixas, total};
+}
+
+// SOC mínimo e final de uma curva horária [0..24] (% na virada de cada hora) entre iniMin e fimMin:
+// final = o valor no fim (interpolado na meia hora); mínimo = o menor entre as viradas de dentro e o fim.
+export function socNaCurva(curva, iniMin, fimMin) {
+  if (!curva) return {min: NaN, fim: NaN};
+  const pts = curva.map((v, h) => [h * 60, v]);
+  const fim = valorEm(pts, fimMin);
+  const dentro = pts.filter(([x]) => x > iniMin && x < fimMin).map(p => p[1]);
+  const todos = [...dentro, fim].filter(v => v !== null && v !== undefined);
+  return {min: todos.length && todos.every(Number.isFinite) ? Math.min(...todos) : NaN, fim: Number.isFinite(fim) ? fim : NaN};
 }
 
 // Célula no formato da tabela Estatística: valor principal (real) e, entre parênteses, o estimado.
@@ -72,11 +100,12 @@ const media = v => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
 // a mesma conta, sobre OS MESMOS dias, da média por dia do grupo do mês de cada um. Faixa que nenhum dia alcançou
 // ainda (futura) mostra o estimado de todos os dias pedidos.
 // plano = {faixa(gi, bi) -> {g,casa,s,x,soc,auto} | null, socDia(gi) -> % | NaN}
-export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal, {media: porDia = false} = {}) {
+// autoEm(gi, hora decimal, soc) -> horas: a autonomia no fim da faixa (na faixa em andamento, agora).
+export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal, {media: porDia = false, autoEm = null} = {}) {
   // média por dia (mês/ano): o dia em andamento fica de fora enquanto houver dia encerrado
   const fechados = dias.filter(d => d.ate_min >= 1440 && d.slots.some(Boolean));
   const usados = porDia && fechados.length ? fechados : dias;
-  const itens = usados.map(d => ({gi: grupoDaData(d.date, GROUPS), r: resumoDoDia(d, etaInv, BANDS)}));
+  const itens = usados.map(d => ({gi: grupoDaData(d.date, GROUPS), ate: d.ate_min, r: resumoDoDia(d, etaInv, BANDS)}));
   const com = itens.filter(i => i.r.total.k > 0);
   const CAMPOS = ['g', 'casa', 's', 'x'];
 
@@ -92,8 +121,12 @@ export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal, {m
     const soma = comSoc.reduce((a, i) => a + pega(i).soc * pega(i).nSoc, 0);
     const n = comSoc.reduce((a, i) => a + pega(i).nSoc, 0);
     real.soc = n ? soma / n : null;
+    real.socMin = media(comSoc.map(i => pega(i).socMin));    // média por dia do mínimo e do final
+    real.socFim = media(comSoc.map(i => pega(i).socFim));
     const base = comSoc.length ? comSoc : (tem.length ? tem : lista);
     est.soc = media(base.map(i => planoDe(i.gi)?.soc ?? NaN)) ?? NaN;
+    est.socMin = media(base.map(i => planoDe(i.gi)?.socMin ?? NaN)) ?? NaN;
+    est.socFim = media(base.map(i => planoDe(i.gi)?.socFim ?? NaN)) ?? NaN;
     return {tem, comSoc, base, real, plano: est};
   };
 
@@ -108,11 +141,16 @@ export function resumoDoPeriodo(dias, etaInv, BANDS, GROUPS, plano, autoReal, {m
     const f = juntar(itens, pega, gi => plano.faixa(gi, bi));
     f.plano.auto = media(f.base.map(i => plano.faixa(i.gi, bi)?.auto ?? NaN)) ?? NaN;
     f.real.auto = media(f.comSoc.map(i => autoReal(i.gi, bi, pega(i).soc))) ?? NaN;
+    const fimH = bi + 1 < BANDS.length ? BANDS[bi + 1][2] : 24;
+    f.plano.autoFim = media(f.base.map(i => plano.faixa(i.gi, bi)?.autoFim ?? NaN)) ?? NaN;
+    f.real.autoFim = autoEm ? media(f.comSoc.filter(i => pega(i).socFim !== null).map(i =>
+      autoEm(i.gi, pega(i).estado === 'parcial' ? i.ate / 60 : fimH, pega(i).socFim))) ?? NaN : NaN;
     return {estado: estadoDe(itens, pega), real: f.real, plano: f.plano};
   });
 
   const planoTotal = gi => {
-    const t = {soc: plano.socDia(gi)};
+    const c = plano.socCurva ? plano.socCurva(gi, 0, 1440) : {min: NaN, fim: NaN};
+    const t = {soc: plano.socDia(gi), socMin: c.min, socFim: c.fim};
     for (const c of CAMPOS) t[c] = BANDS.reduce((a, _, bi) => a + (plano.faixa(gi, bi)?.[c] ?? NaN), 0);
     return t;
   };

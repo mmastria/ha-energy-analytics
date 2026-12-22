@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumoDoDia, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo } from '../../custom_components/energy_analytics/www/planner_day.js';
+import { resumoDoDia, socNaCurva, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo } from '../../custom_components/energy_analytics/www/planner_day.js';
 import { simulate, BANDS, GROUPS } from '../../custom_components/energy_analytics/www/planner_sim.js';
 import { criarDados, regras } from './fixture_sintetica.mjs';
 
@@ -247,4 +247,61 @@ test('o eixo do grid vai do mínimo ao máximo do período, com folga pequena', 
   assert.deepEqual(faixaEixo([[[0, 0], [60, 2]]]), {min: -0.2, max: 2.2});   // zero não gruda no eixo
   assert.deepEqual(faixaEixo([[[0, 1.5], [60, 1.5]]]), {min: 1.4, max: 1.6});
   assert.deepEqual(faixaEixo([[]]), {min: 0, max: 1});
+});
+
+test('SOC mínimo e final da faixa: pelos slots, e na faixa em andamento o último lido', () => {
+  // SOC cai 1 por slot de 30 min a partir de 80; dados até 10:00 (faixa b em andamento)
+  const r = resumoDoDia(dia(600, k => [1, 0, 0, 0, 0, 80 - k]), 1, BANDS);
+  assert.equal(r.faixas[0].socMin, 80 - 17);   // a: slots 0..17
+  assert.equal(r.faixas[0].socFim, 80 - 17);
+  assert.equal(r.faixas[1].socFim, 80 - 19);   // b até 10:00: último slot lido = 19
+  assert.equal(r.faixas[2].socMin, null);      // c: futura
+  assert.equal(r.total.socMin, 80 - 19);
+});
+
+test('com a curva fina do dia, mínimo e final saem das leituras dela', () => {
+  const d = dia(1440, () => [1, 0, 0, 0, 0, 50]);
+  d.soc = [[100, 40], [300, 30], [530, 35], [560, 90], [700, 95]];
+  const r = resumoDoDia(d, 1, BANDS);
+  assert.equal(r.faixas[0].socMin, 30);
+  assert.equal(r.faixas[0].socFim, 35);
+  assert.equal(r.faixas[1].socMin, 90);
+  assert.equal(r.faixas[1].socFim, 95);
+  assert.equal(r.faixas[0].soc, 50);           // a média (autonomia) continua dos slots
+  assert.equal(r.faixas[6].socFim, 50);        // faixa sem leitura fina: fica a dos slots
+});
+
+test('socNaCurva: final interpolado na meia hora e mínimo entre as viradas de dentro', () => {
+  const c = Array.from({length: 25}, (_, h) => 100 - h * 2);
+  const s = socNaCurva(c, 16.5 * 60, 17.5 * 60);
+  perto(s.fim, 100 - 35);
+  perto(s.min, 100 - 35);
+  const v = socNaCurva([...Array(25)].map((_, h) => (h === 6 ? 10 : 50)), 0, 540);
+  assert.equal(v.min, 10); assert.equal(v.fim, 50);
+});
+
+test('período: SOC mínimo e final reais e estimados por faixa e no total', () => {
+  const P = {...PLANO, faixa: gi => ({...PLANO.faixa(gi), socMin: 20, socFim: 30}), socCurva: () => ({min: 15, fim: 60})};
+  const dias = [diaDe('2026-12-01', 1440, [1, 0, 0, 0, 0, 40]), diaDe('2026-12-02', 1440, [1, 0, 0, 0, 0, 60])];
+  const r = resumoDoPeriodo(dias, 1, BANDS, GROUPS, P, autoReal, {media: true});
+  assert.equal(r.faixas[0].real.socMin, 50); assert.equal(r.faixas[0].real.socFim, 50);
+  assert.equal(r.faixas[0].plano.socMin, 20); assert.equal(r.faixas[0].plano.socFim, 30);
+  assert.equal(r.total.plano.socMin, 15); assert.equal(r.total.plano.socFim, 60);
+});
+
+test('autonomia final: no fim da faixa encerrada e, na faixa em andamento, na hora dos dados', () => {
+  const chamadas = [];
+  const autoEm = (gi, h, soc) => { chamadas.push([h, soc]); return soc / 10; };
+  const P = {...PLANO, faixa: gi => ({...PLANO.faixa(gi), autoFim: 7})};
+  const r = resumoDoPeriodo([diaDe('2026-12-22', 750, [1, 0, 0, 0, 0, 40])], 1, BANDS, GROUPS, P, autoReal, {autoEm});
+  assert.deepEqual(chamadas.slice(0, 3), [[9, 40], [12, 40], [12.5, 40]]);   // a e b encerradas; c às 12:30
+  assert.equal(r.faixas[0].real.autoFim, 4);
+  assert.equal(r.faixas[0].plano.autoFim, 7);
+  assert.ok(Number.isNaN(r.faixas[3].real.autoFim));                        // d: futura
+});
+
+test('autonomiaEm no início da faixa é a mesma autonomia de antes', () => {
+  const s = simulate(criarDados(), regras({}));
+  for (let gi = 0; gi < 3; gi++) if (s.days[gi]) for (let bi = 0; bi < BANDS.length; bi++)
+    perto(s.autonomiaEm(gi, BANDS[bi][2], 60), s.autonomia(gi, bi, 60));
 });

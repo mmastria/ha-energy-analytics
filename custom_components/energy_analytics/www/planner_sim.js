@@ -87,11 +87,13 @@ export function simulate(D,R0){
     if(hasCost&&m===12)dec.n++;
   }
   // autonomia: só bateria, consumo dos circuitos de backup a partir do início de cada faixa
-  const autonomia=(gi,bi,so)=>{let e=Math.max(0,(so-R.socMin)*acPct),tm=BANDS[bi][2],hrs=0;
+  // autonomiaEm: a mesma conta a partir de qualquer hora (decimal); autonomia = a partir do início da faixa
+  const autonomiaEm=(gi,t0,so)=>{let e=Math.max(0,(so-R.socMin)*acPct),tm=t0,hrs=0;
     while(e>0&&hrs<48){const h=Math.floor(tm)%24,step=Math.min(1-(tm%1),1);const use=gp[gi].p[h]*step;if(use>=e){hrs+=step*e/use;e=0}else{e-=use;hrs+=step;tm+=step}}
     return hrs};
+  const autonomia=(gi,bi,so)=>autonomiaEm(gi,BANDS[bi][2],so);
   const auto=T.map((rows,gi)=>rows.map((t,bi)=>{const so=t[4]/t[5];return {soc:so,h:autonomia(gi,bi,so)}}));
   socHora.forEach((c,gi)=>{for(let h=0;h<=24;h++)c[h]/=days[gi]||1});
   gridHora.forEach((c,gi)=>{for(let h=0;h<24;h++)c[h]/=days[gi]||1});
-  return {sunList,socHora,gridHora,T,days,rsC,rsB,dec,auto,autonomia,chg,dis,minSoc,fullBy,sunSoc:sumSunSoc.map((x,i)=>x/days[i]),sr,fixed:hasCost?(D.fixed??null):null,socEnd:soc,disByHour};
+  return {sunList,socHora,gridHora,T,days,rsC,rsB,dec,auto,autonomia,autonomiaEm,chg,dis,minSoc,fullBy,sunSoc:sumSunSoc.map((x,i)=>x/days[i]),sr,fixed:hasCost?(D.fixed??null):null,socEnd:soc,disByHour};
 }
