@@ -38,7 +38,8 @@ const porSistema = s => [
   ['Inv. IPCA', l => l[s].corrigido, 'rs'],
   ['% pago', l => pago(l[s].falta, l[s].corrigido), 'pct'], ['Previsão', l => l[s], 'data'], ['Prazo', () => s, 'prazo']];
 const GRUPOS_ROI = [
-  ['Economia (R$)', 'eco', [['Sem FV', l => l.sem_fv, 'fluxo'], ['Economia', l => l.economia, 'fluxo'], ['Acumulada', l => l.acumulada, 'rs'],
+  ['Consumo', 'sis', [['Total R$', l => l.sem_fv, 'fluxo']]],   // a conta sem o sistema
+  ['Economia (R$)', 'eco', [['Economia', l => l.economia, 'fluxo'], ['Acumulada', l => l.acumulada, 'rs'],
     ['Acum. IPCA', l => l.acumulada_ipca, 'rs']]],
   ['Geração', 'ger', porSistema('geracao')],
   ['Armazenamento', 'arm', porSistema('armazenamento').slice(0, -2)],   // previsão e prazo dele são os do total
@@ -46,7 +47,7 @@ const GRUPOS_ROI = [
     ['Previsão', l => l.armazenamento, 'data'], ['Prazo', () => 'armazenamento', 'prazo']]],     // a geração é paga antes: o total fecha com o armazenamento
 ];
 const COLUNAS_ROI = GRUPOS_ROI.flatMap(([, cls, cols]) => cols.map(([titulo, f, tipo], i) => ({cls: `${cls}${i ? '' : ' kw'}`, titulo, f, tipo})));
-const NOTA_ROI = '<b>Sem FV</b>: a conta que viria sem o sistema (rede + autoconsumo da casa, na tarifa do mês). ' +
+const NOTA_ROI = '<b>Consumo · Total R$</b>: a conta que viria sem o sistema (rede + autoconsumo da casa, na tarifa do mês). ' +
   '<b>Payback descontado pela inflação</b>: o investimento (<b>Inv.</b>) e a economia (<b>Acum. IPCA</b>) são corrigidos pelo IPCA mês a mês; ' +
   '<b>% pago</b>: parte do investimento corrigido já coberta. A economia paga primeiro a geração e depois o armazenamento. Na linha de totais, as colunas de posição mostram o último mês. ' +
   '<b>*</b>: IPCA do mês ainda não publicado; usa a média dos 12 últimos e se ajusta sozinho quando sair. ' +
@@ -59,8 +60,8 @@ const prazo = (de, ate) => {
 const mmaaaa = r => `${r.slice(5)}/${r.slice(0, 4)}`;
 const EDP_DO_HA = {injecao: 'injetado_mes_kwh', consumo: 'consumo_kwh'};   // o que a conta diz do mesmo
 const COLUNAS_KWH = [
-  ['saldo_anterior_kwh', 'saldo'], ['injetado_mes_kwh', 'injetado'], ['ha:injecao', 'Inj-HA'], ['dif:injecao', 'Dif-Inj'], ['creditos_usados_kwh', 'Usado'], ['consumo_kwh', 'consumido'],
-  ['ha:consumo', 'Cons-HA'], ['dif:consumo', 'Dif-Cons'],
+  ['saldo_anterior_kwh', 'saldo'], ['injetado_mes_kwh', 'injetado'], ['ha:injecao', 'Inj-HA'], ['dif:injecao', 'Dif-Inj'], ['creditos_usados_kwh', 'Usado'], ['consumo_kwh', 'Grid'],
+  ['ha:consumo', 'Grid-HA'], ['dif:consumo', 'Dif-Grid'],
   ['compensado_kwh', 'compensado'], ['faturado_kwh', 'cobrado'], ['saldo_creditos_kwh', 'crédito'],
 ];
 
@@ -281,7 +282,7 @@ const TEMPLATE = `
   </div>
   <div id="billMsg"></div><div id="roiResumo"></div>
   <div class="card billsBox" style="margin-top:8px"><table class="bills" id="bills"></table></div>
-  <p class="dim"><b>saldo</b>: créditos que vieram dos meses anteriores; com <b>*</b>, a fatura não o traz e o valor é o crédito do mês anterior. <b>injetado</b>: o que a casa mandou para a rede no mês. <b>Usado</b>: parte do compensado que veio do saldo de meses anteriores. <b>consumido</b>: o que veio da rede, lido no medidor. <b>compensado</b>: kWh abatidos com créditos. <b>cobrado</b>: consumido menos compensado. <b>crédito</b>: o novo saldo (saldo mais injetado menos compensado). Os kWh aparecem sem decimais; "—" é o que a conta não informa. <b>Erro</b>: quanto o valor da conta está acima (+) ou abaixo (−) do esperado. O <b>saldo</b> deve ser o crédito do mês anterior; o <b>cobrado</b>, consumido menos compensado; o <b>crédito</b>, saldo mais injetado menos compensado. Diferença de até 1 kWh é arredondamento e não aparece; fica vazio também quando falta dado para conferir. <b>Inj-HA</b> e <b>Cons-HA</b>: o que o HA mediu na rede no mesmo período; <b>Dif-Inj</b>: injetado − Inj-HA; <b>Dif-Cons</b>: Cons-HA − consumido. Nas duas, (−) é perda para nós em relação à EDP e (+) é ganho; vazio = sem diferença. A conta não traz a hora da leitura: cada dia de leitura é dividido na hora cheia que deixa EDP e HA mais próximos no conjunto dos meses (passe o mouse no valor para ver a hora). <b>!</b> = há dias sem medição no HA no período: o valor e a diferença entram assim mesmo, incompletos. Linha <b>Fotovoltaico</b>: soma de cada coluna a partir da primeira conta com o sistema (o mês do título); saldo e crédito não se somam. Os totais do HA e os de <b>Dif</b> incluem os meses incompletos. <b>Total</b>: o valor da fatura, com impostos e iluminação pública.</p>
+  <p class="dim"><b>saldo</b>: créditos que vieram dos meses anteriores; com <b>*</b>, a fatura não o traz e o valor é o crédito do mês anterior. <b>injetado</b>: o que a casa mandou para a rede no mês. <b>Usado</b>: parte do compensado que veio do saldo de meses anteriores. <b>Grid</b>: o que veio da rede, lido no medidor. <b>compensado</b>: kWh abatidos com créditos. <b>cobrado</b>: Grid menos compensado. <b>crédito</b>: o novo saldo (saldo mais injetado menos compensado). Os kWh aparecem sem decimais; "—" é o que a conta não informa. <b>Erro</b>: quanto o valor da conta está acima (+) ou abaixo (−) do esperado. O <b>saldo</b> deve ser o crédito do mês anterior; o <b>cobrado</b>, Grid menos compensado; o <b>crédito</b>, saldo mais injetado menos compensado. Diferença de até 1 kWh é arredondamento e não aparece; fica vazio também quando falta dado para conferir. <b>Inj-HA</b> e <b>Grid-HA</b>: o que o HA mediu na rede no mesmo período; <b>Dif-Inj</b>: injetado − Inj-HA; <b>Dif-Grid</b>: Grid-HA − Grid. Nas duas, (−) é perda para nós em relação à EDP e (+) é ganho; vazio = sem diferença. A conta não traz a hora da leitura: cada dia de leitura é dividido na hora cheia que deixa EDP e HA mais próximos no conjunto dos meses (passe o mouse no valor para ver a hora). <b>!</b> = há dias sem medição no HA no período: o valor e a diferença entram assim mesmo, incompletos. Linha <b>Fotovoltaico</b>: soma de cada coluna a partir da primeira conta com o sistema (o mês do título); saldo e crédito não se somam. Os totais do HA e os de <b>Dif</b> incluem os meses incompletos. <b>Total</b>: o valor da fatura, com impostos e iluminação pública.</p>
   <p class="dim" id="roiNota"></p>
 </section>
 </main>
@@ -1102,6 +1103,9 @@ class EnergyPlannerView extends HTMLElement {
     // conta fora do intervalo (ex.: referência à frente do mês corrente) continua aparecendo
     const meses = [...new Set([...mesesAte(CONTAS_DESDE, mesAtual), ...porMes.keys()])].sort().reverse();
     const erros = errosDasContas(this.bills || []);
+    // o grupo Erro só aparece quando alguma conta diverge; a conferência é sempre feita
+    const colsErro = [...erros.values()].some(e => e.saldo !== null || e.cobrado !== null || e.credito !== null)
+      ? ['saldo', 'cobrado', 'credito'] : [];
     const erro = (d, borda) => `<td class="n${borda}">${d === null ? '' : `<span class="tag chk">${d > 0 ? '+' : '−'}${br(Math.abs(d), 0)}</span>`}</td>`;
     // totais: só fluxos do mês (saldo e crédito são estoque, somar não tem sentido)
     // e só a partir da primeira conta com o sistema fotovoltaico (injeção ou compensação)
@@ -1136,7 +1140,7 @@ class EnergyPlannerView extends HTMLElement {
     const rows = meses.map(ref => {
       mes = ref;
       const c = porMes.get(ref);
-      if (!c) return `<tr${classe(ref)}><td>${esc(ref)}</td>${'<td></td>'.repeat(COLUNAS_KWH.length + 8)}${roiCels(ref)}</tr>`;
+      if (!c) return `<tr${classe(ref)}><td>${esc(ref)}</td>${'<td></td>'.repeat(COLUNAS_KWH.length + 5 + colsErro.length)}${roiCels(ref)}</tr>`;
       const p = c.periodo || {}, v = c.validacao || {};
       let st;
       if (c.confirmada) st = '<span class="tag ok">confirmada</span>';
@@ -1170,7 +1174,7 @@ class EnergyPlannerView extends HTMLElement {
         : `<td class="n${i ? '' : ' kw'}">${campo === 'saldo_anterior_kwh' && herdado !== null
         ? `<span class="calc" title="não vem na fatura: é o crédito do mês anterior">${br(herdado, 0)}*</span>` : k(c[campo])}</td>`).join('');
       return `<tr${classe(ref)}><td>${esc(c.referencia)}</td><td>${dm(p.inicio)} – ${dm(p.fim)}</td>` + kwh +
-        `<td class="n kw">${brl(Number(c.total) || 0)}</td><td>${esc((c.fonte || '').toUpperCase())}</td><td>${st}</td>` + ['saldo', 'cobrado', 'credito'].map((k, i) => erro(erros.get(ref)[k], i ? '' : ' kw')).join('') +
+        `<td class="n kw">${brl(Number(c.total) || 0)}</td><td>${esc((c.fonte || '').toUpperCase())}</td><td>${st}</td>` + colsErro.map((k, i) => erro(erros.get(ref)[k], i ? '' : ' kw')).join('') +
         `<td>${adm && c.pdf ? `<button type="button" class="sec" data-pdf="${esc(c.referencia)}">Ver PDF</button>` : ''}</td>${roiCels(ref)}</tr>`;
     }).join('');
     const totais = COLUNAS_KWH.map(([campo], i) => {
@@ -1180,16 +1184,17 @@ class EnergyPlannerView extends HTMLElement {
       return `<td class="${cls}">${n === null || (campo.startsWith('dif:') && !n) ? '' : sinal + br(Math.abs(n), 0)}</td>`;
     }).join('');
     const linhaTotal = `<tr class="tot"><td colspan="2">${fv ? `Fotovoltaico ${fv.slice(5)}/${fv.slice(0, 4)}` : 'Total'}</td>${totais}<td class="n kw">${brl(soma.total || 0)}</td>` +
-      '<td></td><td></td><td class="kw"></td><td></td><td></td><td></td>' + colsRoi.map(col => {
+      '<td></td><td></td>' + colsErro.map((_, i) => `<td${i ? '' : ' class="kw"'}></td>`).join('') + '<td></td>' + colsRoi.map(col => {
         if (col.tipo !== 'fluxo') return celRoi(linhasRoi[ultRoi], col);   // posição atual
         const t = Object.values(linhasRoi).reduce((a, l) => a + (l.economia === null ? 0 : col.f(l)), 0);
         return `<td class="${col.cls}">${br(t, 0)}</td>`;
       }).join('') + '</tr>';
     this.$('bills').innerHTML = '<thead><tr><th rowspan="2">Referência</th><th rowspan="2">Período</th>' +
       `<th colspan="${COLUNAS_KWH.length}" class="c kw">kWh</th>` +
-      '<th rowspan="2" class="n kw">Total</th><th rowspan="2">Origem</th><th rowspan="2">Validação</th><th colspan="3" class="c kw">Erro (kWh)</th><th rowspan="2" class="kw">PDF</th>' +
+      '<th rowspan="2" class="n kw">Total</th><th rowspan="2">Origem</th><th rowspan="2">Validação</th>' +
+      (colsErro.length ? '<th colspan="3" class="c kw">Erro (kWh)</th>' : '') + '<th rowspan="2" class="kw">PDF</th>' +
       (colsRoi.length ? GRUPOS_ROI.map(([nome, cls, cols]) => `<th colspan="${cols.length}" class="c kw ${cls}">${nome}</th>`).join('') : '') + '</tr>' +
-      `<tr>${COLUNAS_KWH.map(([campo, nome], i) => `<th class="n${i ? '' : ' kw'}${campo.startsWith('ha:') ? ' ha' : campo.startsWith('dif:') ? ' eha' : ''}">${nome}</th>`).join('')}<th class="n kw">saldo</th><th class="n">cobrado</th><th class="n">crédito</th>${colsRoi.map(col => `<th class="n ${col.cls}">${col.titulo}</th>`).join('')}</tr></thead>` +
+      `<tr>${COLUNAS_KWH.map(([campo, nome], i) => `<th class="n${i ? '' : ' kw'}${campo.startsWith('ha:') ? ' ha' : campo.startsWith('dif:') ? ' eha' : ''}">${nome}</th>`).join('')}${colsErro.length ? '<th class="n kw">saldo</th><th class="n">cobrado</th><th class="n">crédito</th>' : ''}${colsRoi.map(col => `<th class="n ${col.cls}">${col.titulo}</th>`).join('')}</tr></thead>` +
       `<tbody>${linhaTotal}${rows}</tbody>`;
     this.$('roiResumo').innerHTML = this._resumoRoi();
     this.$('roiNota').innerHTML = colsRoi.length ? NOTA_ROI : '';

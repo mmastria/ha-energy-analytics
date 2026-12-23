@@ -106,11 +106,11 @@ Sem `contas.json` (ausente ou ilegível) o Planner mostra só kWh e um aviso, se
 
 Terceira aba. Uma linha por mês de **01/2015 até o mês corrente**, do mais novo para o mais antigo; mês
 sem conta mostra só a referência. Colunas: referência, período (dia/mês), kWh
-(saldo — com `*` quando vem do crédito do mês anterior —, injetado, Usado do saldo, consumido, compensado, cobrado e crédito = novo saldo), total em R$,
-origem (XML/PDF), validação, **Erro** (saldo ≠ crédito do mês anterior, cobrado ≠ consumido −
-compensado, crédito ≠ saldo + injetado − compensado; com sinal, ignorando até 1 kWh) e **PDF**. **Inj-HA** / **Cons-HA** (`energy_analytics/bills_ha`): a rede do painel de
+(saldo — com `*` quando vem do crédito do mês anterior —, injetado, Usado do saldo, Grid, compensado, cobrado e crédito = novo saldo), total em R$,
+origem (XML/PDF), validação, **Erro** (saldo ≠ crédito do mês anterior, cobrado ≠ Grid −
+compensado, crédito ≠ saldo + injetado − compensado; com sinal, ignorando até 1 kWh) e **PDF**. **Inj-HA** / **Grid-HA** (`energy_analytics/bills_ha`): a rede do painel de
 Energia no mesmo período da conta, com o dia da leitura dividido na hora cheia que melhor fecha a
-comparação (a conta só traz a data); **Dif-Inj** = injetado − Inj-HA e **Dif-Cons** = Cons-HA − consumido
+comparação (a conta só traz a data); **Dif-Inj** = injetado − Inj-HA e **Dif-Grid** = Grid-HA − Grid
 (negativo = perda em relação à EDP; vazio quando arredonda para zero). **Payback descontado pela inflação** (`energy_analytics/bills_roi`, só administrador): aparece se
 houver `investimento.json` na pasta das contas (`{"data":"AAAA-MM","geracao":R$,"armazenamento":R$}`).
 O IPCA vem da API pública SGS do Banco Central (consulta guardada por 12 h e copiada em `ipca.json`,
