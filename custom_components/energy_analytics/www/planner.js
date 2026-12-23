@@ -194,8 +194,9 @@ const STYLE = `
   .bills .calc{color:var(--fg-dim);font-style:italic}
   .bills tr.tot td{font-weight:700} .bills tr.tot td,.bills tr.ano td{border-bottom:3px solid var(--fg-dim)}
   .bills .ha{color:#5fd4c4;background:rgba(95,212,196,.09)}
-  .bills .eha{background:rgba(206,147,216,.09)} .bills th.eha{color:#ce93d8}
-  .bills .tag.eha{color:#ce93d8;border-color:#ce93d8}
+  .bills .eha{background:rgba(95,212,196,.09)} .bills th.eha{color:#ce93d8}
+  .bills .tag.eha{color:#ce93d8;border-color:#ce93d8} .bills td.eha{color:#ce93d8}
+  .bills .tag.eha.pos{color:#5fd4c4;border-color:#5fd4c4} .bills td.eha.pos{color:#5fd4c4}   /* positivo: cor do Inj-HA */
   .bills .eco{background:rgba(224,176,80,.09)} .bills th.eco{color:#e0b050}
   .bills .ger{background:rgba(139,195,74,.09)} .bills th.ger{color:#8bc34a}
   .bills .arm{background:rgba(100,181,246,.09)} .bills th.arm{color:#64b5f6}
@@ -1162,7 +1163,7 @@ class EnergyPlannerView extends HTMLElement {
         somar(`dif:${lado}`, dif);
         const d = Math.round(dif);
         if (!d) return '<td class="n eha"></td>';
-        return `<td class="n eha" title="${esc(dica)}"><span class="tag eha">${d > 0 ? '+' : '−'}${br(Math.abs(d), 0)}${h.falhas ? '!' : ''}</span></td>`;
+        return `<td class="n eha" title="${esc(dica)}"><span class="tag eha${d > 0 ? ' pos' : ''}">${d > 0 ? '+' : '−'}${br(Math.abs(d), 0)}${h.falhas ? '!' : ''}</span></td>`;
       };
       for (const [campo] of COLUNAS_KWH) {
         if (campo.startsWith('ha:')) somar(campo, h[campo.slice(3)]);
@@ -1179,7 +1180,7 @@ class EnergyPlannerView extends HTMLElement {
     }).join('');
     const totais = COLUNAS_KWH.map(([campo], i) => {
       const v = soma[campo], n = v === undefined ? null : Math.round(v);
-      const cls = `n${i ? '' : ' kw'}${campo.startsWith('ha:') ? ' ha' : campo.startsWith('dif:') ? ' eha' : ''}`;
+      const cls = `n${i ? '' : ' kw'}${campo.startsWith('ha:') ? ' ha' : campo.startsWith('dif:') ? (n > 0 ? ' eha pos' : ' eha') : ''}`;
       const sinal = campo.startsWith('dif:') && n > 0 ? '+' : n < 0 ? '−' : '';
       return `<td class="${cls}">${n === null || (campo.startsWith('dif:') && !n) ? '' : sinal + br(Math.abs(n), 0)}</td>`;
     }).join('');
