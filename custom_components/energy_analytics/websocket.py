@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import bills_api, planner_data, rules, series, tree as tree_mod
+from . import bills_api, bills_ha, planner_data, rules, series, tree as tree_mod
 from .const import BILLS_DIR, CONF_MAX_DAYS, DEFAULT_MAX_DAYS, DOMAIN, MIN_DATE, PLANNER_MAX_DAYS
 from .energy_tree import async_get_tree
 
@@ -29,7 +29,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_tree)
     websocket_api.async_register_command(hass, ws_series)
     for cmd in (ws_planner_data, ws_planner_days, ws_planner_rules, ws_planner_apply,
-                ws_bills, ws_bills_scan, ws_bill_confirm):
+                ws_bills, ws_bills_ha, ws_bills_scan, ws_bill_confirm):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -182,6 +182,19 @@ async def ws_bills(hass: HomeAssistant, connection, msg) -> None:
     contas = await hass.async_add_executor_job(
         bills_api.marcar_pdfs, BILLS_DIR, bills_api.resumo_contas(contas))
     connection.send_result(msg["id"], {"contas": contas, "falhas": falhas, "erro": erro})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/bills_ha"})
+@websocket_api.async_response
+async def ws_bills_ha(hass: HomeAssistant, connection, msg) -> None:
+    """Rede medida pelo HA nos periodos das contas (hora da leitura ajustada; ver bills_ha)."""
+    contas, _falhas, _erro = await hass.async_add_executor_job(planner_data.ler_contas, BILLS_DIR)
+    try:
+        periodos = await bills_ha.fetch(hass, contas)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "energy_not_configured", str(err))
+        return
+    connection.send_result(msg["id"], {"periodos": periodos})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/bills_scan"})

@@ -108,7 +108,10 @@ Terceira aba. Uma linha por mês de **01/2015 até o mês corrente**, do mais no
 sem conta mostra só a referência. Colunas: referência, período (dia/mês), kWh
 (saldo — com `*` quando vem do crédito do mês anterior —, injetado, Usado do saldo, consumido, compensado, cobrado e crédito = novo saldo), total em R$,
 origem (XML/PDF), validação, **Erro** (saldo ≠ crédito do mês anterior, cobrado ≠ consumido −
-compensado, crédito ≠ saldo + injetado − compensado; com sinal, ignorando até 1 kWh) e **PDF**. **Enviar conta** (PDF e/ou XML) e **Ler contas novas**; conta com validação falha
+compensado, crédito ≠ saldo + injetado − compensado; com sinal, ignorando até 1 kWh) e **PDF**. **Inj-HA** / **Cons-HA** (`energy_analytics/bills_ha`): a rede do painel de
+Energia no mesmo período da conta, com o dia da leitura dividido na hora cheia que melhor fecha a
+comparação (a conta só traz a data); **Dif-Inj** = injetado − Inj-HA e **Dif-Cons** = Cons-HA − consumido
+(negativo = perda em relação à EDP; vazio quando arredonda para zero). **Enviar conta** (PDF e/ou XML) e **Ler contas novas**; conta com validação falha
 aparece "a conferir", fica fora do R$ e tem **Confirmar**. **Ver PDF** (só administrador, e só nos
 meses com PDF) abre o arquivo em outra janela por uma URL assinada pelo HA, válida por 60 s:
 `GET /api/energy_analytics/bills/AAAA-MM.pdf`.
