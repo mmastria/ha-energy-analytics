@@ -2,7 +2,7 @@
  *
  * É o elemento registrado na sidebar (const.PANEL_ELEMENT, module_url = este arquivo). Só desenha a
  * barra de abas e hospeda as duas telas:
- *   - Planner   -> planner.js   (`energy-planner-view`), 1ª aba e padrão
+ *   - Acompanhamento, Planner e Contas EDP -> planner.js (`energy-planner-view`); a 1ª é a padrão
  *   - Analytics -> analytics.js (`energy-analytics-view`), importado só na PRIMEIRA abertura da
  *                  aba (é ele que puxa o ECharts, ~1 MB)
  *
@@ -14,8 +14,8 @@
 const Q = new URL(import.meta.url).search;
 
 const LS_TAB = 'energy_analytics.aba';
-const TABS = [['acomp', 'Acompanhamento'], ['planner', 'Planner'], ['analytics', 'Analytics']];
-// Acompanhamento e Planner são o mesmo elemento (planner.js), que troca de página por `page`.
+const TABS = [['acomp', 'Acompanhamento'], ['planner', 'Planner'], ['contas', 'Contas EDP'], ['analytics', 'Analytics']];
+// Acompanhamento, Planner e Contas EDP são o mesmo elemento (planner.js), que troca de página por `page`.
 const VIEW = id => (id === 'analytics' ? 'analytics' : 'planner');
 
 const STYLE = `

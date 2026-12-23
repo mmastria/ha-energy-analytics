@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumoDoDia, socNaCurva, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo } from '../../custom_components/energy_analytics/www/planner_day.js';
+import { resumoDoDia, socNaCurva, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, mesesAte, errosDasContas, creditoAnterior } from '../../custom_components/energy_analytics/www/planner_day.js';
 import { simulate, BANDS, GROUPS } from '../../custom_components/energy_analytics/www/planner_sim.js';
 import { criarDados, regras } from './fixture_sintetica.mjs';
 
@@ -304,4 +304,33 @@ test('autonomiaEm no início da faixa é a mesma autonomia de antes', () => {
   const s = simulate(criarDados(), regras({}));
   for (let gi = 0; gi < 3; gi++) if (s.days[gi]) for (let bi = 0; bi < BANDS.length; bi++)
     perto(s.autonomiaEm(gi, BANDS[bi][2], 60), s.autonomia(gi, bi, 60));
+});
+
+test('a lista de meses das contas não pula mês e vem do mais novo para o mais antigo', () => {
+  assert.deepEqual(mesesAte('2015-11', '2016-02'), ['2016-02', '2016-01', '2015-12', '2015-11']);
+  assert.equal(mesesAte('2015-01', '2026-12').length, 144);
+});
+
+test('erros das contas: sinal indica a direção e o arredondamento de 1 kWh não conta', () => {
+  const conta = (referencia, extra) => ({referencia, consumo_kwh: 400, compensado_kwh: 300, faturado_kwh: 100,
+    injetado_mes_kwh: 350, saldo_creditos_kwh: 50, ...extra});
+  const e = errosDasContas([
+    conta('2025-12'),
+    conta('2026-01', {saldo_anterior_kwh: 51, saldo_creditos_kwh: 101}),       // tudo dentro da tolerância
+    conta('2026-02', {saldo_anterior_kwh: 81, faturado_kwh: 90, saldo_creditos_kwh: 100}),
+    conta('2026-03', {saldo_creditos_kwh: 160}),                                // sem saldo: usa o crédito anterior
+    conta('2026-05', {saldo_anterior_kwh: 900, injetado_mes_kwh: null}),        // falta abril: não confere o saldo
+  ]);
+  assert.deepEqual(e.get('2025-12'), {saldo: null, cobrado: null, credito: null});
+  assert.deepEqual(e.get('2026-01'), {saldo: null, cobrado: null, credito: null});
+  assert.deepEqual(e.get('2026-02'), {saldo: -20, cobrado: -10, credito: -31});
+  assert.deepEqual(e.get('2026-03'), {saldo: null, cobrado: null, credito: 10});
+  assert.deepEqual(e.get('2026-05'), {saldo: null, cobrado: null, credito: null});
+});
+
+test('crédito do mês anterior atravessa o ano e é null quando não há o dado', () => {
+  const porMes = new Map([['2025-12', {saldo_creditos_kwh: 0}], ['2026-01', {saldo_creditos_kwh: null}]]);
+  assert.equal(creditoAnterior(porMes, '2026-01'), 0);
+  assert.equal(creditoAnterior(porMes, '2026-02'), null);
+  assert.equal(creditoAnterior(porMes, '2026-05'), null);
 });

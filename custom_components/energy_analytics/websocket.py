@@ -179,8 +179,9 @@ async def ws_planner_apply(hass: HomeAssistant, connection, msg) -> None:
 async def ws_bills(hass: HomeAssistant, connection, msg) -> None:
     """Contas do `contas.json` (sem instalacao/nota fiscal). Arquivo ausente/ruim nao e' erro."""
     contas, falhas, erro = await hass.async_add_executor_job(planner_data.ler_contas, BILLS_DIR)
-    connection.send_result(msg["id"], {
-        "contas": bills_api.resumo_contas(contas), "falhas": falhas, "erro": erro})
+    contas = await hass.async_add_executor_job(
+        bills_api.marcar_pdfs, BILLS_DIR, bills_api.resumo_contas(contas))
+    connection.send_result(msg["id"], {"contas": contas, "falhas": falhas, "erro": erro})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/bills_scan"})

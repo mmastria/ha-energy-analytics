@@ -222,6 +222,19 @@ def resumo_contas(contas: list) -> list:
     return [{k: v for k, v in c.items() if k not in ("instalacao", "nota_fiscal")} for c in contas]
 
 
+def caminho_pdf(pasta: str, referencia: str) -> str | None:
+    """PDF guardado do mes, ou None. A referencia e' validada antes de virar caminho. BLOQUEANTE."""
+    if not _REF_RE.fullmatch(referencia or ""):
+        return None
+    caminho = os.path.join(pasta, f"{referencia}.pdf")
+    return caminho if os.path.isfile(caminho) else None
+
+
+def marcar_pdfs(pasta: str, contas: list) -> list:
+    """Acrescenta `pdf: bool` a cada conta (a lida do XML pode nao ter PDF). BLOQUEANTE."""
+    return [{**c, "pdf": caminho_pdf(pasta, c.get("referencia")) is not None} for c in contas]
+
+
 @functools.lru_cache(maxsize=1)
 def _view_cls():
     """Define a view sob demanda: o import do HA fica fora do nivel do modulo."""
@@ -297,10 +310,40 @@ async def _tratar_upload(hass: "HomeAssistant", request, view):
     return view.json(r, 200 if r["acao"] != "recusar" else 409)
 
 
+@functools.lru_cache(maxsize=1)
+def _pdf_view_cls():
+    """Entrega o PDF de um mes. O painel abre a URL assinada (`auth/sign_path`) em outra janela."""
+    from aiohttp import web
+    from homeassistant.components.http import HomeAssistantView
+
+    class BillsPdfView(HomeAssistantView):
+        def __init__(self, hass) -> None:
+            self._hass = hass
+
+        url = "/api/energy_analytics/bills/{referencia}.pdf"
+        name = "api:energy_analytics:bills:pdf"
+        requires_auth = True
+
+        async def get(self, request: web.Request, referencia: str) -> web.StreamResponse:
+            user = request.get("hass_user")
+            if user is None or not user.is_admin:  # a conta tem nome, CPF e endereco
+                return web.Response(status=403, text="Apenas administradores podem ver as contas.")
+            caminho = await self._hass.async_add_executor_job(caminho_pdf, const.BILLS_DIR, referencia)
+            if caminho is None:
+                return web.Response(status=404, text="Não há PDF para este mês.")
+            return web.FileResponse(caminho, headers={
+                "Content-Type": "application/pdf",
+                "Content-Disposition": f'inline; filename="EDP-{referencia}.pdf"',
+                "Cache-Control": "private, no-store"})
+
+    return BillsPdfView
+
+
 def async_register_view(hass: "HomeAssistant") -> None:
     dom = hass.data.setdefault(const.DOMAIN, {})
     if not dom.get(_VIEW_DONE):  # o router do aiohttp nao aceita a mesma rota duas vezes
         hass.http.register_view(_view_cls()(hass))
+        hass.http.register_view(_pdf_view_cls()(hass))
         dom[_VIEW_DONE] = True
 
 

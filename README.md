@@ -98,12 +98,20 @@ Segunda aba. Tema escuro do painel; textos em português. Seções, de cima para
 4. **Estatística** — tabela principal por faixa horária (kWh com média diária, R$ convencional e
    Branca, SOC, autonomia).
 5. **Estimado base anual** — sem e com custo variável, e a diferença.
-6. **Contas da EDP** — referência, período, kWh, total, origem (XML/PDF) e validação. **Enviar
-   conta** (PDF e/ou XML), **Ler contas novas**; conta com validação falha aparece "a conferir",
-   fica fora do R$ e tem **Confirmar**.
-7. **Notas** — ajustadas ao período e às contas usadas (dias com preço emprestado, dias com lacuna).
+6. **Notas** — ajustadas ao período e às contas usadas (dias com preço emprestado, dias com lacuna).
 
 Sem `contas.json` (ausente ou ilegível) o Planner mostra só kWh e um aviso, sem R$.
+
+## Contas EDP
+
+Terceira aba. Uma linha por mês de **01/2015 até o mês corrente**, do mais novo para o mais antigo; mês
+sem conta mostra só a referência. Colunas: referência, período (dia/mês), kWh
+(saldo — com `*` quando vem do crédito do mês anterior —, injetado, Usado do saldo, consumido, compensado, cobrado e crédito = novo saldo), total em R$,
+origem (XML/PDF), validação, **Erro** (saldo ≠ crédito do mês anterior, cobrado ≠ consumido −
+compensado, crédito ≠ saldo + injetado − compensado; com sinal, ignorando até 1 kWh) e **PDF**. **Enviar conta** (PDF e/ou XML) e **Ler contas novas**; conta com validação falha
+aparece "a conferir", fica fora do R$ e tem **Confirmar**. **Ver PDF** (só administrador, e só nos
+meses com PDF) abre o arquivo em outra janela por uma URL assinada pelo HA, válida por 60 s:
+`GET /api/energy_analytics/bills/AAAA-MM.pdf`.
 
 ### Entidades de regra
 

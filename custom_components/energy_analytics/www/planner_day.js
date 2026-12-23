@@ -247,3 +247,40 @@ export function faixaEixo(series) {
   const arred = x => Math.round(x * 100) / 100;
   return {min: arred(lo - folga), max: arred(hi + folga)};
 }
+
+/* Aba Contas EDP: todos os meses 'AAAA-MM' de `inicio` até `fim`, do mais novo para o mais antigo. */
+export function mesesAte(inicio, fim) {
+  const n = ym => Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1;
+  const meses = [];
+  for (let m = n(fim); m >= n(inicio); m--) meses.push(`${Math.floor(m / 12)}-${String(m % 12 + 1).padStart(2, '0')}`);
+  return meses;
+}
+
+/* Aba Contas EDP: confere os kWh de cada fatura. Devolve, por referência, {saldo, cobrado, credito}:
+ * quanto o valor da conta está acima (+) ou abaixo (−) do esperado; null = bate ou não há como conferir.
+ *   saldo   = crédito do mês anterior
+ *   cobrado = consumido − compensado
+ *   crédito = saldo + injetado − compensado − expirado   (saldo ausente: o crédito do mês anterior)
+ * Diferença de até TOLERANCIA_KWH é o arredondamento do saldo pela própria EDP, não erro. */
+export const TOLERANCIA_KWH = 1;
+
+/* Crédito com que a conta do mês anterior a `ref` terminou, ou null (sem a conta ou sem o dado). */
+export function creditoAnterior(porMes, ref) {
+  const mes = mesesAte(`${Number(ref.slice(0, 4)) - 1}${ref.slice(4)}`, ref)[1];
+  const v = porMes.get(mes)?.saldo_creditos_kwh;
+  return v === null || v === undefined || !isFinite(Number(v)) ? null : Number(v);
+}
+export function errosDasContas(contas) {
+  const n = v => (v === null || v === undefined || !isFinite(Number(v)) ? null : Number(v));
+  const porMes = new Map(contas.map(c => [c.referencia, c]));
+  const dif = (real, esperado) => (real === null || esperado === null || Math.abs(real - esperado) <= TOLERANCIA_KWH ? null : real - esperado);
+  return new Map(contas.map(c => {
+    const saldo = n(c.saldo_anterior_kwh), credAnt = creditoAnterior(porMes, c.referencia);
+    const base = saldo ?? credAnt, inj = n(c.injetado_mes_kwh), comp = n(c.compensado_kwh), cons = n(c.consumo_kwh);
+    return [c.referencia, {
+      saldo: dif(saldo, credAnt),
+      cobrado: dif(n(c.faturado_kwh), cons === null || comp === null ? null : cons - comp),
+      credito: dif(n(c.saldo_creditos_kwh), base === null || inj === null || comp === null ? null : base + inj - comp - (n(c.creditos_expirados_kwh) ?? 0)),
+    }];
+  }));
+}

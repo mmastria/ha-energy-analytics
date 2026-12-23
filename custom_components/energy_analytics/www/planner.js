@@ -12,13 +12,14 @@
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, socNaCurva} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, socNaCurva, mesesAte, errosDasContas, creditoAnterior} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
 // Espelho de PLANNER_MAX_DAYS (const.py): manter igual. O Planner NÃO usa o `max_days` das opções.
 const PLANNER_MAX_DAYS = 366;
 const MIN_DATE_FALLBACK = '2024-01-01';
+const CONTAS_DESDE = '2015-01';          // 1ª linha da aba Contas EDP
 const HOJE_MS = 5 * 60 * 1000;            // o recorder fecha uma linha nova a cada 5 min
 const FAIXA_TR = ['', '', '', 'i', 'p', 'i', ''];   // destaque intermediário/ponta por faixa
 const MODOS = [['dia', 'Dia'], ['mes', 'Mês'], ['ano', 'Ano']];
@@ -26,6 +27,13 @@ const MODOS = [['dia', 'Dia'], ['mes', 'Mês'], ['ano', 'Ano']];
 const COR = {est: '#d28e05', real: '#338ced', eixo: '#9b9b9b', grade: '#2a2a2a', caixa: '#242424', texto: '#e1e1e1',
              alto: '#e57373', medio: '#ffd54f', baixo: '#81c784',   // as cores dos grupos nas tabelas
              gridEst: '#ffffff', gridReal: '#e052c4'};          // cores só do grid
+
+/* Aba Contas EDP: [campo do contas.json, título]. A ordem é a da conta: saldo, injetado e consumido
+ * entram; o compensado sai do consumido (sobra o cobrado) e dos créditos (sobra o novo crédito). */
+const COLUNAS_KWH = [
+  ['saldo_anterior_kwh', 'saldo'], ['injetado_mes_kwh', 'injetado'], ['creditos_usados_kwh', 'Usado'], ['consumo_kwh', 'consumido'],
+  ['compensado_kwh', 'compensado'], ['faturado_kwh', 'cobrado'], ['saldo_creditos_kwh', 'crédito'],
+];
 
 /* ---------- textos das regras (cópia do SPEC do artifact; "SOC meta", nunca "SOC máximo") ---- */
 const SPEC = [
@@ -150,6 +158,11 @@ const STYLE = `
   .bills td.n,.bills th.n{text-align:right;white-space:nowrap}
   .bills th.c{text-align:center}
   .bills .kw{border-left:1px solid var(--divider)}
+  .billsBox{overflow-x:auto}
+  .bills td:nth-child(1),.bills td:nth-child(2),.bills button{white-space:nowrap}
+  .bills th.n{white-space:normal}
+  .bills .calc{color:var(--fg-dim);font-style:italic}
+  .bills th,.bills td{padding-left:9px;padding-right:9px}
   .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;border:1px solid var(--divider)}
   .tag.ok{color:var(--ok);border-color:var(--ok)} .tag.chk{color:var(--warn);border-color:var(--warn)}
   /* diálogo */
@@ -217,7 +230,11 @@ const TEMPLATE = `
   <h2>Estimado base anual</h2>
   <div id="money"></div>
 
-  <h2>Contas da EDP</h2>
+  <h2>Notas</h2>
+  <div id="notes"></div>
+</section>
+<section id="pageContas" hidden>
+  <h1>Contas da EDP</h1>
   <div class="bar" style="margin-top:0">
     <button type="button" id="upload">Enviar conta</button>
     <button type="button" id="scan" class="sec">Ler contas novas</button>
@@ -225,11 +242,8 @@ const TEMPLATE = `
     <span class="status" id="billStatus" role="status"></span>
   </div>
   <div id="billMsg"></div>
-  <div class="card" style="margin-top:8px"><table class="bills" id="bills"></table></div>
-  <p class="dim"><b>da rede</b>: energia fornecida pela EDP no período, lida no medidor. <b>injetado</b>: o que a casa mandou para a rede no período. <b>compensado</b>: kWh abatidos da conta com créditos, os do próprio mês e, entre parênteses, os que vieram do saldo. <b>saldo</b>: créditos que sobraram para os meses seguintes. <b>cobrado</b>: da rede menos compensado. <b>Total</b>: o valor da conta, com impostos e iluminação pública.</p>
-
-  <h2>Notas</h2>
-  <div id="notes"></div>
+  <div class="card billsBox" style="margin-top:8px"><table class="bills" id="bills"></table></div>
+  <p class="dim"><b>saldo</b>: créditos que vieram dos meses anteriores; com <b>*</b>, a fatura não o traz e o valor é o crédito do mês anterior. <b>injetado</b>: o que a casa mandou para a rede no mês. <b>Usado</b>: parte do compensado que veio do saldo de meses anteriores. <b>consumido</b>: o que veio da rede, lido no medidor. <b>compensado</b>: kWh abatidos com créditos. <b>cobrado</b>: consumido menos compensado. <b>crédito</b>: o novo saldo (saldo mais injetado menos compensado). Os kWh aparecem sem decimais; "—" é o que a conta não informa. <b>Erro</b>: quanto o valor da conta está acima (+) ou abaixo (−) do esperado. O <b>saldo</b> deve ser o crédito do mês anterior; o <b>cobrado</b>, consumido menos compensado; o <b>crédito</b>, saldo mais injetado menos compensado. Diferença de até 1 kWh é arredondamento e não aparece; fica vazio também quando falta dado para conferir. <b>Total</b>: o valor da fatura, com impostos e iluminação pública.</p>
 </section>
 </main>
 <div class="ov" id="ov" hidden>
@@ -254,6 +268,7 @@ const iso = d => d.toISOString().slice(0, 10);
 const addDays = (s, n) => iso(new Date(new Date(s + 'T12:00:00Z').getTime() + n * DAY));
 const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / DAY) + 1;
 const dmy = s => (s && s.length >= 10) ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—';
+const dm = s => dmy(s).slice(0, 5);       // sem o ano: a referência já o diz ('—' continua '—')
 const brl = x => 'R$ ' + br(x, 2);
 const okDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
@@ -290,7 +305,7 @@ class EnergyPlannerView extends HTMLElement {
   get hass() { return this._hass; }
   set narrow(v) { this.toggleAttribute('narrow', !!v); }
 
-  // As abas Acompanhamento e Planner são o mesmo elemento: o estimado segue o período e as regras.
+  // Acompanhamento, Planner e Contas EDP são o mesmo elemento: o estimado segue o período e as regras.
   set page(p) {
     if (p === this._page) { if (this._booted && p === 'acomp' && this._pronto) this._loadDay(); return; }
     this._scroll[this._page] = this.scrollTop;
@@ -304,6 +319,7 @@ class EnergyPlannerView extends HTMLElement {
   _applyPage() {
     this.$('pageAcomp').hidden = this._page !== 'acomp';
     this.$('pagePlanner').hidden = this._page !== 'planner';
+    this.$('pageContas').hidden = this._page !== 'contas';
     this.scrollTop = this._scroll[this._page] || 0;
   }
 
@@ -367,6 +383,8 @@ class EnergyPlannerView extends HTMLElement {
     this.$('bills').addEventListener('click', e => {
       const b = e.target.closest('button[data-ref]');
       if (b) this._confirmBill(b.dataset.ref, b);
+      const v = e.target.closest('button[data-pdf]');
+      if (v) this._openPdf(v.dataset.pdf);
     });
   }
 
@@ -999,26 +1017,56 @@ class EnergyPlannerView extends HTMLElement {
     if (this._billErro) msg += `<div class="msg warn">Arquivo de contas ${esc(this._billErro)}: o Planner mostra só kWh, sem R$.</div>`;
     if ((this._billFalhas || []).length) msg += `<div class="msg warn">${this._billFalhas.length} arquivo(s) não puderam ser lidos: ${this._billFalhas.map(f => esc(f.arquivo || '?') + (f.motivo ? ' (' + esc(f.motivo) + ')' : '')).join(', ')}.</div>`;
     if (!this._billMsgKeep) this.$('billMsg').innerHTML = msg;
-    const rows = (this.bills || []).slice().sort((a, b) => b.referencia.localeCompare(a.referencia)).map(c => {
+    const porMes = new Map((this.bills || []).map(c => [c.referencia, c]));
+    const agora = new Date();
+    const mesAtual = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
+    // conta fora do intervalo (ex.: referência à frente do mês corrente) continua aparecendo
+    const meses = [...new Set([...mesesAte(CONTAS_DESDE, mesAtual), ...porMes.keys()])].sort().reverse();
+    const erros = errosDasContas(this.bills || []);
+    const erro = (d, borda) => `<td class="n${borda}">${d === null ? '' : `<span class="tag chk">${d > 0 ? '+' : '−'}${br(Math.abs(d), 0)}</span>`}</td>`;
+    const rows = meses.map(ref => {
+      const c = porMes.get(ref);
+      if (!c) return `<tr><td>${esc(ref)}</td>${'<td></td>'.repeat(COLUNAS_KWH.length + 8)}</tr>`;
       const p = c.periodo || {}, v = c.validacao || {};
       let st;
       if (c.confirmada) st = '<span class="tag ok">confirmada</span>';
       else if (v.ok) st = '<span class="tag ok">ok</span>';
       else st = `<span class="tag chk">a conferir</span>${(v.observacoes || []).map(o => `<div class="dim">${esc(o)}</div>`).join('')}` +
         (adm ? `<div><button type="button" class="sec" data-ref="${esc(c.referencia)}">Confirmar</button></div>` : '');
-      // kWh do balanço de créditos (edp_reader._balanco); conta lida antes do schema 2 não os tem: "—"
+      // kWh do balanço de créditos (edp_reader._balanco); campo que a conta não traz fica "—"
       const k = v => (v === null || v === undefined || !isFinite(Number(v)) ? '—' : br(Number(v), 0));
-      const doSaldo = Number(c.creditos_usados_kwh) > 0.5 ? `<small class="dim"> (${br(Number(c.creditos_usados_kwh), 0)} do saldo)</small>` : '';
-      return `<tr><td>${esc(c.referencia)}</td><td>${dmy(p.inicio)} – ${dmy(p.fim)}</td>` +
-        `<td class="n kw">${k(c.consumo_kwh)}</td><td class="n">${k(c.injetado_mes_kwh)}</td>` +
-        `<td class="n">${k(c.compensado_kwh ?? c.injetado_kwh)}${doSaldo}</td><td class="n">${k(c.saldo_creditos_kwh)}</td>` +
-        `<td class="n"><b>${k(c.faturado_kwh)}</b></td>` +
-        `<td class="n kw">${brl(Number(c.total) || 0)}</td><td>${esc((c.fonte || '').toUpperCase())}</td><td>${st}</td></tr>`;
+      // o PDF não imprime o saldo anterior: entra o crédito do mês anterior, marcado como calculado
+      const herdado = k(c.saldo_anterior_kwh) === '—' ? creditoAnterior(porMes, ref) : null;
+      const kwh = COLUNAS_KWH.map(([campo], i) => `<td class="n${i ? '' : ' kw'}">${campo === 'saldo_anterior_kwh' && herdado !== null
+        ? `<span class="calc" title="não vem na fatura: é o crédito do mês anterior">${br(herdado, 0)}*</span>` : k(c[campo])}</td>`).join('');
+      return `<tr><td>${esc(c.referencia)}</td><td>${dm(p.inicio)} – ${dm(p.fim)}</td>` + kwh +
+        `<td class="n kw">${brl(Number(c.total) || 0)}</td><td>${esc((c.fonte || '').toUpperCase())}</td><td>${st}</td>` + ['saldo', 'cobrado', 'credito'].map((k, i) => erro(erros.get(ref)[k], i ? '' : ' kw')).join('') +
+        `<td>${adm && c.pdf ? `<button type="button" class="sec" data-pdf="${esc(c.referencia)}">Ver PDF</button>` : ''}</td></tr>`;
     }).join('');
-    this.$('bills').innerHTML = '<thead><tr><th rowspan="2">Referência</th><th rowspan="2">Período</th><th colspan="5" class="c kw">kWh</th>' +
-      '<th rowspan="2" class="n kw">Total</th><th rowspan="2">Origem</th><th rowspan="2">Validação</th></tr>' +
-      '<tr><th class="n kw">da rede</th><th class="n">injetado</th><th class="n">compensado</th><th class="n">saldo</th><th class="n">cobrado</th></tr></thead>' +
-      `<tbody>${rows || '<tr><td colspan="10" class="dim">Nenhuma conta lida.</td></tr>'}</tbody>`;
+    this.$('bills').innerHTML = '<thead><tr><th rowspan="2">Referência</th><th rowspan="2">Período</th>' +
+      `<th colspan="${COLUNAS_KWH.length}" class="c kw">kWh</th>` +
+      '<th rowspan="2" class="n kw">Total</th><th rowspan="2">Origem</th><th rowspan="2">Validação</th><th colspan="3" class="c kw">Erro (kWh)</th><th rowspan="2" class="kw">PDF</th></tr>' +
+      `<tr>${COLUNAS_KWH.map(([, nome], i) => `<th class="n${i ? '' : ' kw'}">${nome}</th>`).join('')}<th class="n kw">saldo</th><th class="n">cobrado</th><th class="n">crédito</th></tr></thead>` +
+      `<tbody>${rows}</tbody>`;
+  }
+
+  // Janela própria. Ela é aberta ainda dentro do clique (senão o navegador bloqueia) e só depois
+  // recebe a URL assinada pelo HA: um GET de janela não leva o cabeçalho Authorization.
+  async _openPdf(ref) {
+    const w = window.open('', `energy-conta-${ref}`, 'popup,width=900,height=1000');
+    if (!w) {
+      this.$('billMsg').innerHTML = '<div class="msg warn">O navegador bloqueou a janela. Libere pop-ups para este endereço e clique de novo.</div>';
+      return;
+    }
+    w.opener = null;
+    try {
+      const {path} = await this._hass.callWS({type: 'auth/sign_path', path: `/api/energy_analytics/bills/${ref}.pdf`, expires: 60});
+      w.location.replace(new URL(path, window.location.origin).href);
+      w.focus();
+    } catch (err) {
+      w.close();
+      this.$('billMsg').innerHTML = `<div class="msg bad">Não foi possível abrir o PDF de ${esc(ref)}: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
+    }
   }
 
   async _afterBillsChange() {

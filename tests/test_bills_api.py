@@ -259,5 +259,16 @@ class Notificacao(unittest.TestCase):
         self.assertIn("nenhuma", t.lower())
 
 
+class PdfDaConta(unittest.TestCase):
+    def test_so_referencia_valida_com_pdf_na_pasta(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            open(os.path.join(pasta, "2016-03.pdf"), "wb").close()
+            self.assertEqual(b.caminho_pdf(pasta, "2016-03"), os.path.join(pasta, "2016-03.pdf"))
+            for ruim in ("2016-04", "../2016-03", "2016-13", "", None):
+                self.assertIsNone(b.caminho_pdf(pasta, ruim), ruim)
+            contas = b.marcar_pdfs(pasta, [{"referencia": "2016-03"}, {"referencia": "2016-04"}])
+            self.assertEqual([c["pdf"] for c in contas], [True, False])
+
+
 if __name__ == "__main__":
     unittest.main()
