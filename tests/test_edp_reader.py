@@ -85,6 +85,25 @@ def _fix() -> str:
         return f.read()
 
 
+# Layout da Bandeirante (2015 a jun/2017). Valores sintéticos.
+TEXTO_PDF_BANDEIRANTE = """\
+   Emissão        Apresentação                      000000000
+   FULANO DE TAL                25/03/2016     31/03/2016
+                                                      11/04/2016
+   Março/2016
+   Leitura Anterior      24/02/2016
+   Leitura Atual      24/03/2016
+   Consumo Port. CAT 61: Quant. = 100,00 KWH Preço Médio = 0,70000000 Total R$ = 70,00
+   Consumo            100,00 KWH      0,20000000     +     0,30000000           50,00
+   Adicional Bandeira Amarela                                                    2,50
+   PIS          70,00       1,00%        0,70
+   COFINS       70,00       4,00%        2,80
+   ICMS         70,00      20,00%       14,00
+   CIP - Contribuição Municipal                                                  5,00
+   000000000      11/04/2016        R$ 75,00
+"""
+
+
 class LerXml(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -341,6 +360,29 @@ class Montar(unittest.TestCase):
         with open(os.path.join(self.tmp, "contas.json"), "w") as f:
             f.write("{quebrado")
         self.assertEqual(r.gravar(self.tmp)["lidas_agora"], ["2026-11"])
+
+
+class LayoutBandeiranteEColado(unittest.TestCase):
+    def test_bandeirante_rateia_tributos_e_fecha_no_total(self):
+        c = r.ler_texto_pdf(TEXTO_PDF_BANDEIRANTE)
+        self.assertEqual(c["referencia"], "2016-03")
+        self.assertEqual(c["total"], 75.0)
+        self.assertEqual(c["consumo_kwh"], 100.0)
+        self.assertEqual(c["periodo"], {"inicio": "2016-02-24", "fim": "2016-03-24", "dias": 29})
+        self.assertEqual(c["emissao"], "2016-03-25")
+        self.assertEqual([i["tipo"] for i in c["itens"]], ["consumo", "consumo", "bandeira", "cip"])
+        self.assertEqual(round(sum(i["valor"] for i in c["itens"]), 2), 75.0)
+        self.assertEqual(c["impostos"]["icms"], 14.0)
+        self.assertTrue(c["validacao"]["ok"], c["validacao"])
+
+    def test_bandeirante_usa_kwh_vezes_tarifa_se_o_total_da_linha_nao_bate(self):
+        c = r.ler_texto_pdf(TEXTO_PDF_BANDEIRANTE.replace("0,30000000           50,00", "0,30000000           33,00"))
+        self.assertTrue(c["validacao"]["ok"], c["validacao"])
+        self.assertEqual(len(c["itens"]), 4)
+
+    def test_codigo_colado_a_descricao(self):
+        c = r.ler_texto_pdf(TEXTO_PDF_ANTIGO.replace("0605  TUSD", "0605TUSD").replace("0601  TE", "0601TE"))
+        self.assertEqual(c["consumo_kwh"], 400.0)
 
 
 if __name__ == "__main__":

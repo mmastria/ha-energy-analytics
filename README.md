@@ -138,6 +138,8 @@ Validação: soma dos itens = total, kWh × tarifa = valor, continuidade dos per
 O PDF é lido em dois layouts: o da NF3e (out/2025 em diante, mês como `OUT/2025`) e o anterior
 (até set/2025, mês por extenso como `Agosto/2025`, com ou sem micro/minigeração); essas contas
 antigas não têm XML.
+De 2015 a jun/2017 há ainda o layout da Bandeirante, com tarifas sem tributos: os tributos são
+rateados entre os itens na proporção do valor, e o total fecha com o da fatura.
 
 - **Enviar conta** (botão) = `POST /api/energy_analytics/bills`. Só **administrador**, multipart com o
   campo `file`, só `.pdf`/`.xml`, até **10 MB**. O mês vem do **conteúdo**, não do nome enviado; o

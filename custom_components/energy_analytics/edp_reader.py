@@ -204,7 +204,7 @@ def _creditos_pdf(c: dict, txt: str) -> None:
 
 MESES_EXTENSO = {m: i + 1 for i, m in enumerate(
     "JANEIRO FEVEREIRO MARÇO ABRIL MAIO JUNHO JULHO AGOSTO SETEMBRO OUTUBRO NOVEMBRO DEZEMBRO".split())}
-_ITEM_ANTIGO = re.compile(r"^\s*(\d{4})\s+([A-Za-zÀ-ÿ].*?)((?:\s+" + _NUM + r")+)\s*$")
+_ITEM_ANTIGO = re.compile(r"^\s*(\d{4})\s*([A-Za-zÀ-ÿ].*?)((?:\s+" + _NUM + r")+)\s*$")
 
 
 def ler_texto_pdf_antigo(txt: str) -> dict | None:
@@ -254,12 +254,82 @@ def ler_texto_pdf_antigo(txt: str) -> dict | None:
     return _validar(_resumo(c))
 
 
+def ler_texto_pdf_bandeirante(txt: str) -> dict | None:
+    """Layout da Bandeirante (2015 a jun/2017): uma linha "Consumo <kWh> KWH <TUSD> + <TE> <valor>"
+    com tarifas e valores SEM tributos, adicionais de bandeira também sem tributos, e o total da
+    energia COM tributos em "Total R$ =" (ou, nas primeiras, na linha "Consumo <kWh> KWH <preço
+    médio> <total>"). Os tributos são rateados entre os itens na proporção do valor. CIP e devolução
+    de CIP já vêm com o valor final."""
+    d = lambda s: dt.datetime.strptime(s, "%d/%m/%Y").date().isoformat()
+    m = re.search(r"(Janeiro|Fevereiro|Março|Abril|Maio|Junho|Julho|Agosto|Setembro|Outubro|Novembro|Dezembro)/(\d{4})", txt)
+    tot = re.search(r"(\d\d/\d\d/\d{4})\s+R\$\s*(" + _NUM + ")", txt)
+    cons = re.search(r"Consumo(?:\s+BVM)?\s+(" + _NUM + r")\s+KWH\s+(" + _NUM + r")\s+\+\s+(" + _NUM + r")\s+(" + _NUM + ")", txt)
+    ene = (re.search(r"Total R\$ =\s*(" + _NUM + ")", txt)
+           or re.search(r"Consumo\s+" + _NUM + r"\s+KWH\s+" + _NUM + r"\s+(" + _NUM + r")(?![\d,]|\s+\+)", txt))
+    if not (m and tot and cons and ene):
+        return None
+    c = {"fonte": "pdf", "itens": [], "confirmada": False,
+         "referencia": f"{m.group(2)}-{MESES_EXTENSO[m.group(1).upper()]:02d}",
+         "vencimento": d(tot.group(1)), "total": _n(tot.group(2)),
+         "proxima_leitura": None, "modalidade": None}
+    rot = lambda r: re.search(r + r"\s+(\d\d/\d\d/\d{4})", txt)
+    ini, fim = rot("Leitura Anterior"), rot("Leitura Atual")
+    c["periodo"] = {}
+    if ini and fim:
+        i, f = d(ini.group(1)), d(fim.group(1))
+        c["periodo"] = {"inicio": i, "fim": f, "dias": (dt.date.fromisoformat(f) - dt.date.fromisoformat(i)).days}
+    em = re.search(r"Emiss[ãa]o[^\n]*\n[^\n]*?(\d\d/\d\d/\d{4})", txt)
+    c["emissao"] = d(em.group(1)) if em else None
+
+    kwh, tusd, te = _n(cons.group(1)), _n(cons.group(2)), _n(cons.group(3))
+    base = re.search(r"ICMS\s+(" + _NUM + r")\s+" + _NUM + "%", txt)  # base dos tributos = energia com tributos
+    energia = _n(base.group(1) if base else ene.group(1))
+    icms = re.search(r"ICMS\s+" + _NUM + r"\s+" + _NUM + r"%\s+(" + _NUM + ")", txt)
+    icms = _n(icms.group(1)) if icms else 0.0
+    impostos = icms
+    for nome in ("PIS", "COFINS"):
+        t = re.search(nome + r"\s+" + _NUM + r"\s+" + _NUM + r"%\s+(" + _NUM + ")", txt)
+        impostos += _n(t.group(1)) if t else 0.0
+    bandeiras = [(n, _n(v)) for n, v in re.findall(r"(Adicional Bandeira \w+)\s+(" + _NUM + ")", txt)]
+    # kWh x tarifas, e não o total impresso na linha: em algumas faturas de 2015 ele não bate
+    sem_tributos = round(kwh * (tusd + te), 2) + sum(v for _, v in bandeiras)
+    sobra = round(energia - impostos - sem_tributos, 2)  # parte que a fatura não discrimina
+    fator = energia / (energia - impostos)
+
+    def item(cod, desc, valor, qtd=None, aneel=None, icms_i=0.0):
+        tipo, comp = _tipo(desc)
+        return {"codigo": cod, "descricao": desc, "tipo": tipo, "componente": comp, "kwh": qtd,
+                "tarifa_com_tributos": round(aneel * fator, 8) if aneel else None,
+                "tarifa_aneel": aneel, "valor": valor, "icms": icms_i}
+
+    energias = [item(None, "TUSD - Consumo", round(kwh * tusd * fator, 2), kwh, tusd),
+                item(None, "TE - Consumo", round(kwh * te * fator, 2), kwh, te)]
+    energias += [item(None, n, round(v * fator, 2)) for n, v in bandeiras]
+    if abs(sobra) > 0.05:
+        energias.append(item(None, "Valores não discriminados na fatura", round(sobra * fator, 2)))
+    energias[-1]["valor"] = round(energias[-1]["valor"] + energia - sum(i["valor"] for i in energias), 2)
+    for i in energias:
+        i["icms"] = round(icms * i["valor"] / energia, 2)
+    c["itens"] = energias
+    for n, v in re.findall(r"(CIP[- ][^\n]*?|Devolução de CIP)\s{2,}(\d[\d.]*,\d\d-?)(?!\d)", txt):
+        desc = re.sub(r"\s+", " ", n).strip()
+        c["itens"].append(item(None, desc, _n(v)))
+        c["itens"][-1]["tipo"], c["itens"][-1]["componente"] = "cip", None
+    c["impostos"] = {"icms": icms}
+    _creditos_pdf(c, txt)
+    c = _validar(_resumo(c))
+    if abs(sobra) > 0.05:
+        c["validacao"]["observacoes"].append(f"a fatura não discrimina R$ {round(sobra * fator, 2):.2f} do valor da energia")
+        c["validacao"]["ok"] = False
+    return c
+
+
 def ler_texto_pdf(txt: str) -> dict | None:
     lines = txt.splitlines()
     c = {"fonte": "pdf", "itens": [], "confirmada": False}
     m = re.search(r"\b(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)/(\d{4})\s+(\d\d/\d\d/\d{4})\s+(" + _NUM + ")", txt)
     if not m:
-        return ler_texto_pdf_antigo(txt)
+        return ler_texto_pdf_antigo(txt) or ler_texto_pdf_bandeirante(txt)
     c["referencia"] = f"{m.group(2)}-{MESES[m.group(1)]:02d}"
     d = lambda s: dt.datetime.strptime(s, "%d/%m/%Y").date().isoformat()
     c["vencimento"] = d(m.group(3))
