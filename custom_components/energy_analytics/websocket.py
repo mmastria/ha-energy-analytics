@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import datetime as dt
 
+import aiohttp
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import bills_api, bills_ha, planner_data, rules, series, tree as tree_mod
+from . import bills_api, bills_ha, planner_data, roi, rules, series, tree as tree_mod
 from .const import BILLS_DIR, CONF_MAX_DAYS, DEFAULT_MAX_DAYS, DOMAIN, MIN_DATE, PLANNER_MAX_DAYS
 from .energy_tree import async_get_tree
 
@@ -29,7 +30,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_tree)
     websocket_api.async_register_command(hass, ws_series)
     for cmd in (ws_planner_data, ws_planner_days, ws_planner_rules, ws_planner_apply,
-                ws_bills, ws_bills_ha, ws_bills_scan, ws_bill_confirm):
+                ws_bills, ws_bills_ha, ws_bills_roi, ws_bills_scan, ws_bill_confirm):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -195,6 +196,24 @@ async def ws_bills_ha(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "energy_not_configured", str(err))
         return
     connection.send_result(msg["id"], {"periodos": periodos})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/bills_roi"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_bills_roi(hass: HomeAssistant, connection, msg) -> None:
+    """Retorno do investimento (ver roi); `linhas` vazio sem investimento.json."""
+    inv, erro = await hass.async_add_executor_job(roi.ler_investimento, BILLS_DIR)
+    if inv is None:
+        connection.send_result(msg["id"], {"investimento": None, "linhas": {}, "erro": erro})
+        return
+    contas, _falhas, _erro = await hass.async_add_executor_job(planner_data.ler_contas, BILLS_DIR)
+    try:
+        linhas = await roi.fetch(hass, contas, inv)
+    except (HomeAssistantError, aiohttp.ClientError, TimeoutError, ValueError) as err:
+        connection.send_error(msg["id"], "roi_indisponivel", str(err) or type(err).__name__)
+        return
+    connection.send_result(msg["id"], {"investimento": inv, "linhas": linhas, "erro": None})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/bills_scan"})

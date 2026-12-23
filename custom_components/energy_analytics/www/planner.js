@@ -31,6 +31,31 @@ const COR = {est: '#d28e05', real: '#338ced', eixo: '#9b9b9b', grade: '#2a2a2a',
 /* Aba Contas EDP: [campo do contas.json, título]. A ordem é a da conta: saldo, injetado e consumido
  * entram; o compensado sai do consumido (sobra o cobrado) e dos créditos (sobra o novo crédito).
  * `ha:` = o medido pelo HA no mesmo período (`bills_ha`). */
+// payback descontado pelo IPCA (`roi`), depois do PDF: [grupo, classe, [[título, valor(linha), formato]]]
+// fração do investimento, corrigido pela inflação, que a economia já cobriu
+const pago = (falta, corrigido) => (corrigido > 0 ? 100 * (1 - falta / corrigido) : null);
+const porSistema = s => [
+  ['Inv. IPCA', l => l[s].corrigido, 'rs'],
+  ['% pago', l => pago(l[s].falta, l[s].corrigido), 'pct'], ['Previsão', l => l[s], 'data'], ['Prazo', () => s, 'prazo']];
+const GRUPOS_ROI = [
+  ['Economia (R$)', 'eco', [['Sem FV', l => l.sem_fv, 'fluxo'], ['Economia', l => l.economia, 'fluxo'], ['Acumulada', l => l.acumulada, 'rs'],
+    ['Acum. IPCA', l => l.acumulada_ipca, 'rs']]],
+  ['Geração', 'ger', porSistema('geracao')],
+  ['Armazenamento', 'arm', porSistema('armazenamento').slice(0, -2)],   // previsão e prazo dele são os do total
+  ['Total', 'sis', [['% pago', l => pago(l.geracao.falta + l.armazenamento.falta, l.geracao.corrigido + l.armazenamento.corrigido), 'pct'],
+    ['Previsão', l => l.armazenamento, 'data'], ['Prazo', () => 'armazenamento', 'prazo']]],     // a geração é paga antes: o total fecha com o armazenamento
+];
+const COLUNAS_ROI = GRUPOS_ROI.flatMap(([, cls, cols]) => cols.map(([titulo, f, tipo], i) => ({cls: `${cls}${i ? '' : ' kw'}`, titulo, f, tipo})));
+const NOTA_ROI = '<b>Sem FV</b>: a conta que viria sem o sistema (rede + autoconsumo da casa, na tarifa do mês). ' +
+  '<b>Payback descontado pela inflação</b>: o investimento (<b>Inv.</b>) e a economia (<b>Acum. IPCA</b>) são corrigidos pelo IPCA mês a mês; ' +
+  '<b>% pago</b>: parte do investimento corrigido já coberta. A economia paga primeiro a geração e depois o armazenamento. Na linha de totais, as colunas de posição mostram o último mês. ' +
+  '<b>Prazo</b>: do investimento até o % pago chegar a 100 (a = anos, m = meses). <b>Previsão</b>: usa a economia e o IPCA médios dos 12 meses até cada linha; é estimativa, sem troca de bateria nem perda de rendimento.';
+// '6a+3m' entre dois meses 'AAAA-MM'
+const prazo = (de, ate) => {
+  const m = (ate.slice(0, 4) - de.slice(0, 4)) * 12 + (ate.slice(5) - de.slice(5));
+  return `${Math.floor(m / 12)}a+${m % 12}m`;
+};
+const mmaaaa = r => `${r.slice(5)}/${r.slice(0, 4)}`;
 const EDP_DO_HA = {injecao: 'injetado_mes_kwh', consumo: 'consumo_kwh'};   // o que a conta diz do mesmo
 const COLUNAS_KWH = [
   ['saldo_anterior_kwh', 'saldo'], ['injetado_mes_kwh', 'injetado'], ['ha:injecao', 'Inj-HA'], ['dif:injecao', 'Dif-Inj'], ['creditos_usados_kwh', 'Usado'], ['consumo_kwh', 'consumido'],
@@ -169,6 +194,11 @@ const STYLE = `
   .bills .ha{color:#5fd4c4;background:rgba(95,212,196,.09)}
   .bills .eha{background:rgba(206,147,216,.09)} .bills th.eha{color:#ce93d8}
   .bills .tag.eha{color:#ce93d8;border-color:#ce93d8}
+  .bills .eco{background:rgba(224,176,80,.09)} .bills th.eco{color:#e0b050}
+  .bills .ger{background:rgba(139,195,74,.09)} .bills th.ger{color:#8bc34a}
+  .bills .arm{background:rgba(100,181,246,.09)} .bills th.arm{color:#64b5f6}
+  .bills .sis{background:rgba(255,138,101,.11)} .bills th.sis{color:#ff8a65}
+  .bills td.eco,.bills td.ger,.bills td.arm,.bills td.sis{text-align:right;white-space:nowrap}
   .bills th,.bills td{padding-left:9px;padding-right:9px}
   .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;border:1px solid var(--divider)}
   .tag.ok{color:var(--ok);border-color:var(--ok)} .tag.chk{color:var(--warn);border-color:var(--warn)}
@@ -248,9 +278,10 @@ const TEMPLATE = `
     <input type="file" id="file" accept=".pdf,.xml,application/pdf,text/xml,application/xml" multiple hidden>
     <span class="status" id="billStatus" role="status"></span>
   </div>
-  <div id="billMsg"></div>
+  <div id="billMsg"></div><div id="roiResumo"></div>
   <div class="card billsBox" style="margin-top:8px"><table class="bills" id="bills"></table></div>
   <p class="dim"><b>saldo</b>: créditos que vieram dos meses anteriores; com <b>*</b>, a fatura não o traz e o valor é o crédito do mês anterior. <b>injetado</b>: o que a casa mandou para a rede no mês. <b>Usado</b>: parte do compensado que veio do saldo de meses anteriores. <b>consumido</b>: o que veio da rede, lido no medidor. <b>compensado</b>: kWh abatidos com créditos. <b>cobrado</b>: consumido menos compensado. <b>crédito</b>: o novo saldo (saldo mais injetado menos compensado). Os kWh aparecem sem decimais; "—" é o que a conta não informa. <b>Erro</b>: quanto o valor da conta está acima (+) ou abaixo (−) do esperado. O <b>saldo</b> deve ser o crédito do mês anterior; o <b>cobrado</b>, consumido menos compensado; o <b>crédito</b>, saldo mais injetado menos compensado. Diferença de até 1 kWh é arredondamento e não aparece; fica vazio também quando falta dado para conferir. <b>Inj-HA</b> e <b>Cons-HA</b>: o que o HA mediu na rede no mesmo período; <b>Dif-Inj</b>: injetado − Inj-HA; <b>Dif-Cons</b>: Cons-HA − consumido. Nas duas, (−) é perda para nós em relação à EDP e (+) é ganho; vazio = sem diferença. A conta não traz a hora da leitura: cada dia de leitura é dividido na hora cheia que deixa EDP e HA mais próximos no conjunto dos meses (passe o mouse no valor para ver a hora). <b>!</b> = há dias sem medição no HA no período: o valor e a diferença entram assim mesmo, incompletos. Linha <b>Fotovoltaico</b>: soma de cada coluna a partir da primeira conta com o sistema (o mês do título); saldo e crédito não se somam. Os totais do HA e os de <b>Dif</b> incluem os meses incompletos. <b>Total</b>: o valor da fatura, com impostos e iluminação pública.</p>
+  <p class="dim" id="roiNota"></p>
 </section>
 </main>
 <div class="ov" id="ov" hidden>
@@ -300,7 +331,7 @@ class EnergyPlannerView extends HTMLElement {
     this._chart = null; this._echarts = null; this._ro = null; this._socOpt = null;
     this._page = 'acomp'; this._scroll = {};
     this._loadErr = null; this._pronto = false;
-    this.bills = []; this.ha = {};
+    this.bills = []; this.ha = {}; this.roi = null;
     this.meta = {min_date: MIN_DATE_FALLBACK, today: null};
     this.from = ''; this.to = '';
     this._seq = 0;               // descarta resposta velha de planner_data
@@ -1015,6 +1046,33 @@ class EnergyPlannerView extends HTMLElement {
     }
     this._renderBills();
     this._loadHa();               // sem await: o recorder demora mais que o contas.json
+    if (this._admin) this._loadRoi();
+  }
+
+  async _loadRoi() {
+    try {
+      const r = await this._ws('bills_roi');
+      this.roi = r.investimento ? r : null;
+      if (r.erro) this.$('billMsg').innerHTML += `<div class="msg warn">${esc(r.erro)}</div>`;
+    } catch (err) {
+      this.roi = null;
+      this.$('billMsg').innerHTML += `<div class="msg warn">Sem o retorno do investimento: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
+    }
+    this._renderBills();
+  }
+
+  _resumoRoi() {
+    const ult = this.roi && Object.keys(this.roi.linhas).sort().pop();
+    if (!ult) return '';
+    const l = this.roi.linhas[ult], base = this.roi.investimento.data;
+    const quando = k => {
+      const v = l[k];
+      if (v.falta <= 0) return '<b>já pago</b>';
+      if (!v.previsao) return '<b>não se paga</b>';
+      const m = (v.previsao.slice(0, 4) - base.slice(0, 4)) * 12 + (v.previsao.slice(5) - base.slice(5));
+      return `<b>${mmaaaa(v.previsao)}</b> (${Math.floor(m / 12)} anos e ${m % 12} meses)`;
+    };
+    return `<p><b>Payback descontado pela inflação</b>, contado de ${mmaaaa(base)}: geração ${quando('geracao')}, armazenamento ${quando('armazenamento')}.</p>`;
   }
 
   async _loadHa() {
@@ -1053,10 +1111,28 @@ class EnergyPlannerView extends HTMLElement {
       soma[campo] = (soma[campo] || 0) + Number(v);
     };
     const classe = ref => (ref.endsWith('-01') ? ' class="ano"' : '');     // ordem decrescente: fim do ano
+    const linhasRoi = (this.roi || {}).linhas || {};
+    const ultRoi = Object.keys(linhasRoi).sort().pop();
+    const colsRoi = ultRoi ? COLUNAS_ROI : [];
+    const celRoi = (l, col) => {
+      if (!l) return `<td class="${col.cls}"></td>`;
+      const v = col.f(l);
+      if (col.tipo === 'data') {
+        const t = v.falta <= 0 ? 'pago' : v.previsao ? mmaaaa(v.previsao) : 'não se paga';
+        return `<td class="${col.cls}">${l.economia === null ? '' : t}</td>`;
+      }
+      if (col.tipo === 'prazo') {              // do investimento até o % pago chegar a 100
+        const fim = l[v].falta <= 0 ? Object.keys(linhasRoi).sort().find(r => linhasRoi[r][v].falta <= 0) : l[v].previsao;
+        return `<td class="${col.cls}">${l.economia === null || !fim ? '' : prazo(this.roi.investimento.data, fim)}</td>`;
+      }
+      if (col.tipo === 'pct') return `<td class="${col.cls}">${v === null ? '' : br(v, 1) + '%'}</td>`;
+      return `<td class="${col.cls}">${v === null || v === undefined ? '' : (v < 0 ? '−' : '') + br(Math.abs(v), 0)}</td>`;
+    };
+    const roiCels = ref => colsRoi.map(col => celRoi(linhasRoi[ref], col)).join('');
     const rows = meses.map(ref => {
       mes = ref;
       const c = porMes.get(ref);
-      if (!c) return `<tr${classe(ref)}><td>${esc(ref)}</td>${'<td></td>'.repeat(COLUNAS_KWH.length + 8)}</tr>`;
+      if (!c) return `<tr${classe(ref)}><td>${esc(ref)}</td>${'<td></td>'.repeat(COLUNAS_KWH.length + 8)}${roiCels(ref)}</tr>`;
       const p = c.periodo || {}, v = c.validacao || {};
       let st;
       if (c.confirmada) st = '<span class="tag ok">confirmada</span>';
@@ -1091,7 +1167,7 @@ class EnergyPlannerView extends HTMLElement {
         ? `<span class="calc" title="não vem na fatura: é o crédito do mês anterior">${br(herdado, 0)}*</span>` : k(c[campo])}</td>`).join('');
       return `<tr${classe(ref)}><td>${esc(c.referencia)}</td><td>${dm(p.inicio)} – ${dm(p.fim)}</td>` + kwh +
         `<td class="n kw">${brl(Number(c.total) || 0)}</td><td>${esc((c.fonte || '').toUpperCase())}</td><td>${st}</td>` + ['saldo', 'cobrado', 'credito'].map((k, i) => erro(erros.get(ref)[k], i ? '' : ' kw')).join('') +
-        `<td>${adm && c.pdf ? `<button type="button" class="sec" data-pdf="${esc(c.referencia)}">Ver PDF</button>` : ''}</td></tr>`;
+        `<td>${adm && c.pdf ? `<button type="button" class="sec" data-pdf="${esc(c.referencia)}">Ver PDF</button>` : ''}</td>${roiCels(ref)}</tr>`;
     }).join('');
     const totais = COLUNAS_KWH.map(([campo], i) => {
       const v = soma[campo], n = v === undefined ? null : Math.round(v);
@@ -1100,12 +1176,19 @@ class EnergyPlannerView extends HTMLElement {
       return `<td class="${cls}">${n === null || (campo.startsWith('dif:') && !n) ? '' : sinal + br(Math.abs(n), 0)}</td>`;
     }).join('');
     const linhaTotal = `<tr class="tot"><td colspan="2">${fv ? `Fotovoltaico ${fv.slice(5)}/${fv.slice(0, 4)}` : 'Total'}</td>${totais}<td class="n kw">${brl(soma.total || 0)}</td>` +
-      '<td></td><td></td><td class="kw"></td><td></td><td></td><td></td></tr>';
+      '<td></td><td></td><td class="kw"></td><td></td><td></td><td></td>' + colsRoi.map(col => {
+        if (col.tipo !== 'fluxo') return celRoi(linhasRoi[ultRoi], col);   // posição atual
+        const t = Object.values(linhasRoi).reduce((a, l) => a + (l.economia === null ? 0 : col.f(l)), 0);
+        return `<td class="${col.cls}">${br(t, 0)}</td>`;
+      }).join('') + '</tr>';
     this.$('bills').innerHTML = '<thead><tr><th rowspan="2">Referência</th><th rowspan="2">Período</th>' +
       `<th colspan="${COLUNAS_KWH.length}" class="c kw">kWh</th>` +
-      '<th rowspan="2" class="n kw">Total</th><th rowspan="2">Origem</th><th rowspan="2">Validação</th><th colspan="3" class="c kw">Erro (kWh)</th><th rowspan="2" class="kw">PDF</th></tr>' +
-      `<tr>${COLUNAS_KWH.map(([campo, nome], i) => `<th class="n${i ? '' : ' kw'}${campo.startsWith('ha:') ? ' ha' : campo.startsWith('dif:') ? ' eha' : ''}">${nome}</th>`).join('')}<th class="n kw">saldo</th><th class="n">cobrado</th><th class="n">crédito</th></tr></thead>` +
+      '<th rowspan="2" class="n kw">Total</th><th rowspan="2">Origem</th><th rowspan="2">Validação</th><th colspan="3" class="c kw">Erro (kWh)</th><th rowspan="2" class="kw">PDF</th>' +
+      (colsRoi.length ? GRUPOS_ROI.map(([nome, cls, cols]) => `<th colspan="${cols.length}" class="c kw ${cls}">${nome}</th>`).join('') : '') + '</tr>' +
+      `<tr>${COLUNAS_KWH.map(([campo, nome], i) => `<th class="n${i ? '' : ' kw'}${campo.startsWith('ha:') ? ' ha' : campo.startsWith('dif:') ? ' eha' : ''}">${nome}</th>`).join('')}<th class="n kw">saldo</th><th class="n">cobrado</th><th class="n">crédito</th>${colsRoi.map(col => `<th class="n ${col.cls}">${col.titulo}</th>`).join('')}</tr></thead>` +
       `<tbody>${linhaTotal}${rows}</tbody>`;
+    this.$('roiResumo').innerHTML = this._resumoRoi();
+    this.$('roiNota').innerHTML = colsRoi.length ? NOTA_ROI : '';
   }
 
   // Janela própria. Ela é aberta ainda dentro do clique (senão o navegador bloqueia) e só depois

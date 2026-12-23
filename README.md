@@ -111,7 +111,9 @@ origem (XML/PDF), validação, **Erro** (saldo ≠ crédito do mês anterior, co
 compensado, crédito ≠ saldo + injetado − compensado; com sinal, ignorando até 1 kWh) e **PDF**. **Inj-HA** / **Cons-HA** (`energy_analytics/bills_ha`): a rede do painel de
 Energia no mesmo período da conta, com o dia da leitura dividido na hora cheia que melhor fecha a
 comparação (a conta só traz a data); **Dif-Inj** = injetado − Inj-HA e **Dif-Cons** = Cons-HA − consumido
-(negativo = perda em relação à EDP; vazio quando arredonda para zero). **Enviar conta** (PDF e/ou XML) e **Ler contas novas**; conta com validação falha
+(negativo = perda em relação à EDP; vazio quando arredonda para zero). **Payback descontado pela inflação** (`energy_analytics/bills_roi`, só administrador): aparece se
+houver `investimento.json` na pasta das contas (`{"data":"AAAA-MM","geracao":R$,"armazenamento":R$}`).
+O IPCA vem da API pública SGS do Banco Central. **Enviar conta** (PDF e/ou XML) e **Ler contas novas**; conta com validação falha
 aparece "a conferir", fica fora do R$ e tem **Confirmar**. **Ver PDF** (só administrador, e só nos
 meses com PDF) abre o arquivo em outra janela por uma URL assinada pelo HA, válida por 60 s:
 `GET /api/energy_analytics/bills/AAAA-MM.pdf`.
