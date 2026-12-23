@@ -135,6 +135,9 @@ Arquivos `AAAA-MM.xml` (NF3e, preferido) e/ou `AAAA-MM.pdf`, mais o índice **`c
 integração gera. O índice **nunca** contém nome, CPF, endereço, telefone, e-mail, código de barras
 nem dados de débito automático; as contas já lidas são reaproveitadas pelo SHA-256 dos arquivos.
 Validação: soma dos itens = total, kWh × tarifa = valor, continuidade dos períodos.
+O PDF é lido em dois layouts: o da NF3e (out/2025 em diante, mês como `OUT/2025`) e o anterior
+(até set/2025, mês por extenso como `Agosto/2025`, com ou sem micro/minigeração); essas contas
+antigas não têm XML.
 
 - **Enviar conta** (botão) = `POST /api/energy_analytics/bills`. Só **administrador**, multipart com o
   campo `file`, só `.pdf`/`.xml`, até **10 MB**. O mês vem do **conteúdo**, não do nome enviado; o

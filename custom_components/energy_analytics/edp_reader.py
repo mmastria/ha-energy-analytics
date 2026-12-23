@@ -29,7 +29,7 @@ def _sha(path):
 def _tipo(desc: str) -> tuple[str, str | None]:
     d = desc.upper()
     comp = "TUSD" if "TUSD" in d else ("TE" if re.search(r"\bTE\b", d) else None)
-    if "ILUM" in d:
+    if "ILUM" in d or re.match(r"CIP\b", d):
         return "cip", None
     if any(k in d for k in ("DEDU", "COMPENS", "INTERRUP", "DURAÇÃO", "DURACAO", "BÔNUS", "BONUS")):
         return "deducao", None
@@ -195,12 +195,71 @@ def ler_pdf(path: str) -> dict | None:
     return ler_texto_pdf(txt)
 
 
+def _creditos_pdf(c: dict, txt: str) -> None:
+    sal = re.search(r"Saldo Atualizado no m[êe]s\s+(" + _NUM + ")", txt)
+    c["saldo_creditos_kwh"] = _n(sal.group(1)) if sal else None
+    inj = re.search(r"Energia Injetada no m[êe]s\s+(" + _NUM + ")", txt)
+    c["injetado_mes_kwh"] = abs(_n(inj.group(1))) if inj else None
+
+
+MESES_EXTENSO = {m: i + 1 for i, m in enumerate(
+    "JANEIRO FEVEREIRO MARÇO ABRIL MAIO JUNHO JULHO AGOSTO SETEMBRO OUTUBRO NOVEMBRO DEZEMBRO".split())}
+_ITEM_ANTIGO = re.compile(r"^\s*(\d{4})\s+([A-Za-zÀ-ÿ].*?)((?:\s+" + _NUM + r")+)\s*$")
+
+
+def ler_texto_pdf_antigo(txt: str) -> dict | None:
+    """Layout anterior à NF3e (dez/2023 a set/2025): mês por extenso ("Agosto/2025"), período em
+    rótulos ("Leitura Anterior dd/mm/aaaa") e itens sem a coluna da unidade. Linha de energia:
+    qtd, tarifa aplicada, valor, tarifa c/ impostos, valor c/ impostos, alíq. ICMS, ICMS, ..., total.
+    Linha financeira (CIP, bônus, juros, multa): só o valor."""
+    d = lambda s: dt.datetime.strptime(s, "%d/%m/%Y").date().isoformat()
+    m = re.search(r"(Janeiro|Fevereiro|Março|Abril|Maio|Junho|Julho|Agosto|Setembro|Outubro|Novembro|Dezembro)/(\d{4})", txt)
+    tot = re.search(r"(\d\d/\d\d/\d{4})\s+R\$\s*(" + _NUM + ")", txt)  # rodapé: vencimento e total a pagar
+    if not m or not tot:
+        return None
+    c = {"fonte": "pdf", "itens": [], "confirmada": False,
+         "referencia": f"{m.group(2)}-{MESES_EXTENSO[m.group(1).upper()]:02d}",
+         "vencimento": d(tot.group(1)), "total": _n(tot.group(2))}
+    rot = lambda r: re.search(r + r"\s+(\d\d/\d\d/\d{4})", txt, re.I)
+    ini, fim = rot(r"Leitura Anterior"), rot(r"Leitura Atual")
+    dias = re.search(r"N[º°o]\s*dias\s+(?:de\s+)?Fat(?:uramento|\.)\s+(\d+)", txt, re.I)
+    c["periodo"] = {"inicio": d(ini.group(1)), "fim": d(fim.group(1)),
+                    "dias": int(dias.group(1)) if dias else None} if ini and fim else {}
+    prox = rot(r"Pr(?:ox|óx)ima Leitura")
+    c["proxima_leitura"] = d(prox.group(1)) if prox else None
+    em = rot(r"Emiss[ãa]o")
+    c["emissao"] = d(em.group(1)) if em else None
+    mod = re.search(r"Modalidade Tarif[áa]ria:\s*(\w+)", txt, re.I)
+    c["modalidade"] = mod.group(1).lower() if mod else None
+    for ln in txt.splitlines():
+        mm = _ITEM_ANTIGO.match(ln)
+        if not mm:
+            continue
+        cod, desc = mm.group(1), re.sub(r"\s+", " ", mm.group(2)).strip()
+        nums = [_n(x) for x in mm.group(3).split()]
+        tipo, comp = _tipo(desc)
+        if len(nums) >= 8:
+            kwh, aneel, tarifa, icms, valor = nums[0], nums[1], nums[3], abs(nums[6]), nums[-1]
+        elif len(nums) == 1:
+            kwh, aneel, tarifa, icms, valor = None, None, None, 0.0, nums[0]
+        else:
+            continue
+        c["itens"].append({"codigo": cod, "descricao": desc, "tipo": tipo, "componente": comp,
+                           "kwh": kwh, "tarifa_com_tributos": tarifa, "tarifa_aneel": aneel,
+                           "valor": round(valor, 2), "icms": icms})  # sinal impresso no PDF
+    if not c["itens"]:
+        return None
+    c["impostos"] = {"icms": round(sum(i["icms"] * (1 if i["valor"] >= 0 else -1) for i in c["itens"]), 2)}
+    _creditos_pdf(c, txt)
+    return _validar(_resumo(c))
+
+
 def ler_texto_pdf(txt: str) -> dict | None:
     lines = txt.splitlines()
     c = {"fonte": "pdf", "itens": [], "confirmada": False}
     m = re.search(r"\b(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)/(\d{4})\s+(\d\d/\d\d/\d{4})\s+(" + _NUM + ")", txt)
     if not m:
-        return None
+        return ler_texto_pdf_antigo(txt)
     c["referencia"] = f"{m.group(2)}-{MESES[m.group(1)]:02d}"
     d = lambda s: dt.datetime.strptime(s, "%d/%m/%Y").date().isoformat()
     c["vencimento"] = d(m.group(3))
@@ -232,10 +291,7 @@ def ler_texto_pdf(txt: str) -> dict | None:
     if not c["itens"]:
         return None
     c["impostos"] = {"icms": round(sum(i["icms"] * (1 if i["valor"] >= 0 else -1) for i in c["itens"]), 2)}
-    sal = re.search(r"Saldo Atualizado no m[êe]s\s+(" + _NUM + ")", txt)
-    c["saldo_creditos_kwh"] = _n(sal.group(1)) if sal else None
-    inj = re.search(r"Energia Injetada no m[êe]s\s+(" + _NUM + ")", txt)
-    c["injetado_mes_kwh"] = abs(_n(inj.group(1))) if inj else None
+    _creditos_pdf(c, txt)
     return _validar(_resumo(c))
 
 

@@ -29,6 +29,57 @@ Saldo Atualizado no mês 12,50
 """
 
 
+# Layout anterior à NF3e (dez/2023 a set/2025), com micro/minigeração. Valores sintéticos.
+TEXTO_PDF_ANTIGO = """\
+ Nota Fiscal/Conta de Energia Elétrica nº 000.000.001 Série Única
+ FULANO DE TAL                                   R$ 159,00     0000000000
+ GRUPO/SUBGRUPO: B - B1  CLASSE/SUBCLASSE: RESIDENCIAL     400     11/09/2025
+ TP FORNECIMENTO: TRIFÁSICO        MODALIDADE TARIFÁRIA: CONVENCIONAL
+ RUA FICTICIA S/N                                                  Agosto/2025
+ Bandeira Tarifária Vigente na Data de Faturamento: VERMELHA 2          Emissão           28/08/2025
+ Nº dias Fat. Bandeira Vermelha : 03 dias (29/07/2025 a 31/07/2025)     Leitura Anterior  28/07/2025
+ Nº dias Fat. Bandeira VERMELHA 2 : 27 dias (01/08/2025 a 27/08/2025)   Leitura Atual     27/08/2025
+                                                                        Nº Dias de Faturamento   30 Dias
+                                                                        PREV. PROXIMA LEITURA 26/09/2025
+ Ativo          00000001      1.000      1.400   1,00000     400,00
+ Ativo injetado 00000001      2.000      2.350   1,00000     350,00
+0605  TUSD - Energia Ativa Fornecida              400,0000   0,40000000   160,00  0,50000000   200,00 18,00  36,00  164,00 1,19  1,95 5,48  8,99  200,00
+0699  TUSD - En. At. Inj. mUC mPT GDII 08/2025    300,0000-  0,30000000    90,00- 0,32000000     0,00  0,00   0,00   96,00- 1,19  1,14- 5,48  5,26-  96,00-
+0601  TE - Energia Ativa Fornecida                400,0000   0,30000000   120,00  0,40000000   160,00 18,00  28,80  131,20 1,19  1,56 5,48  7,19  160,00
+0699  TE - En. At. Inj. mUC mPT GDII 08/2025      300,0000-  0,30000000    90,00- 0,40000000   120,00- 18,00  21,60-  98,40- 1,19  1,17- 5,48  5,39- 120,00-
+0698  Adicional Bandeira Vermelha                  40,0000   0,04000000     1,60  0,05000000     2,00 18,00   0,36    1,64 1,19  0,02 5,48  0,09    2,00
+0699  Adicional Bandeira Vermelha 2 En Inj         30,0000-  0,07000000     2,10- 0,10000000     3,00- 18,00   0,54-   2,46- 1,19  0,03- 5,48  0,13-   3,00-
+      ITENS FINANCEIROS
+0999  Bônus Itaipu-Lei 10.438/2002                                                            4,00-
+0807  CIP - Contribuição Municipal                                                           20,00
+      4,43   159,00  TOTAL  75,33  255,86
+ Atendimento EDP 0800 721 0123
+ 0000000000        11/09/2025        R$ 159,00
+Energia Injetada no mês                350,0000kWh
+Créditos Recebidos                       0,0000kWh
+Saldo Atualizado no mês                 50,0000kWh
+    Mês/Ano    Consumo Ativo Valor Total
+    08/25       400       159,00
+    07/25       500       200,00
+"""
+
+# Layout anterior, sem geração (segunda via, rótulos colados).
+TEXTO_PDF_ANTIGO_SEM_GD = """\
+ Conta do MêsJaneiro/2024
+MODALIDADE TARIFÁRIA: CONVENCIONAL TENSÃO NOMINAL: 220 / 127 V
+Bandeira Tarifária Vigente na Data de Faturamento: VERDE Emissão 25/01/2024
+Nº dias Fat. Bandeira VERDE: 23 dias (30/12/2023 à 21/01/2024) Leitura anterior 29/12/2023
+ Leitura atual 21/01/2024
+ Previsão Próxima leitura 29/01/2024
+ N° dias Fat. 23
+0605 TUSD - Consumo       500,0000 0,40000000 200,00 0,50000000 250,00 18,00 45,00 205,00 1,19 2,44 5,50 11,28 250,00
+0601 TE - Consumo         500,0000 0,25000000 125,00 0,30000000 150,00 18,00 27,00 123,00 1,19 1,46 5,50  6,77 150,00
+ ITENS FINANCEIROS
+0807 CIP - Contribuição Municipal 25,00
+ 0000000000 15/02/2024 R$ 425,00
+"""
+
+
 def _fix() -> str:
     with open(FIX, encoding="utf-8") as f:
         return f.read()
@@ -125,6 +176,44 @@ class LerTexto(unittest.TestCase):
         self.assertEqual(c["creditos_usados_kwh"], 0)
         self.assertEqual(c["faturado_kwh"], 548)
         self.assertEqual(c["saldo_creditos_kwh"], 12.5)
+
+    def test_texto_pdf_antigo(self):
+        c = r.ler_texto_pdf(TEXTO_PDF_ANTIGO)
+        self.assertIsNotNone(c)
+        self.assertEqual(c["referencia"], "2025-08")
+        self.assertEqual(c["total"], 159.0)
+        self.assertEqual(c["vencimento"], "2025-09-11")
+        self.assertEqual(c["emissao"], "2025-08-28")
+        self.assertEqual(c["periodo"], {"inicio": "2025-07-28", "fim": "2025-08-27", "dias": 30})
+        self.assertEqual(c["proxima_leitura"], "2025-09-26")
+        self.assertEqual(c["modalidade"], "convencional")
+        self.assertEqual(len(c["itens"]), 8)
+        self.assertEqual(c["consumo_kwh"], 400)
+        self.assertEqual(c["injetado_kwh"], 300)
+        self.assertEqual(c["injetado_mes_kwh"], 350)
+        self.assertEqual(c["saldo_creditos_kwh"], 50)
+        self.assertEqual(c["creditos_usados_kwh"], 0)
+        self.assertEqual(c["faturado_kwh"], 100)
+        self.assertEqual(c["valores"]["cip"], 20.0)
+        self.assertEqual(c["valores"]["deducoes"], -4.0)
+        self.assertEqual(c["valores"]["bandeira_injetada"], -3.0)
+        self.assertEqual(c["tarifas"]["tusd_com_tributos"], 0.5)
+        self.assertEqual(c["tarifas"]["te_aneel"], 0.3)
+        self.assertTrue(c["validacao"]["ok"], c["validacao"])
+        self.assertNotIn("FULANO", json.dumps(c))
+
+    def test_texto_pdf_antigo_sem_geracao(self):
+        c = r.ler_texto_pdf(TEXTO_PDF_ANTIGO_SEM_GD)
+        self.assertEqual(c["referencia"], "2024-01")
+        self.assertEqual(c["total"], 425.0)
+        self.assertEqual(c["periodo"], {"inicio": "2023-12-29", "fim": "2024-01-21", "dias": 23})
+        self.assertEqual(c["proxima_leitura"], "2024-01-29")
+        self.assertEqual(c["consumo_kwh"], 500)
+        self.assertEqual(c["injetado_kwh"], 0)
+        self.assertIsNone(c["injetado_mes_kwh"])
+        self.assertIsNone(c["saldo_creditos_kwh"])
+        self.assertEqual(c["valores"]["cip"], 25.0)
+        self.assertTrue(c["validacao"]["ok"], c["validacao"])
 
     def test_texto_sem_conta(self):
         self.assertIsNone(r.ler_texto_pdf("nada a ver"))
