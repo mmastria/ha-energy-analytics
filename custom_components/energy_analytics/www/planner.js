@@ -38,7 +38,7 @@ const porSistema = s => [
   ['Inv. IPCA', l => l[s].corrigido, 'rs'],
   ['% pago', l => pago(l[s].falta, l[s].corrigido), 'pct'], ['Previsão', l => l[s], 'data'], ['Prazo', () => s, 'prazo']];
 const GRUPOS_ROI = [
-  ['Consumo', 'sis', [['Total R$', l => l.sem_fv, 'fluxo']]],   // a conta sem o sistema
+  ['Consumo', 'sis', [['Total kWh', l => l.casa_kwh, 'fluxo'], ['Total R$', l => l.sem_fv, 'fluxo']]],   // a conta sem o sistema
   ['Economia (R$)', 'eco', [['Economia', l => l.economia, 'fluxo'], ['Acumulada', l => l.acumulada, 'rs'],
     ['Acum. IPCA', l => l.acumulada_ipca, 'rs']]],
   ['Geração', 'ger', porSistema('geracao')],
@@ -47,7 +47,7 @@ const GRUPOS_ROI = [
     ['Previsão', l => l.armazenamento, 'data'], ['Prazo', () => 'armazenamento', 'prazo']]],     // a geração é paga antes: o total fecha com o armazenamento
 ];
 const COLUNAS_ROI = GRUPOS_ROI.flatMap(([, cls, cols]) => cols.map(([titulo, f, tipo], i) => ({cls: `${cls}${i ? '' : ' kw'}`, titulo, f, tipo})));
-const NOTA_ROI = '<b>Consumo · Total R$</b>: a conta que viria sem o sistema (rede + autoconsumo da casa, na tarifa do mês). ' +
+const NOTA_ROI = '<b>Consumo · Total kWh</b>: o que a casa consumiu no período (rede + geração + descarga − carga − injetado); <b>Total R$</b>: a conta que viria sem o sistema, na tarifa do mês. ' +
   '<b>Payback descontado pela inflação</b>: o investimento (<b>Inv.</b>) e a economia (<b>Acum. IPCA</b>) são corrigidos pelo IPCA mês a mês; ' +
   '<b>% pago</b>: parte do investimento corrigido já coberta. A economia paga primeiro a geração e depois o armazenamento. Na linha de totais, as colunas de posição mostram o último mês. ' +
   '<b>*</b>: IPCA do mês ainda não publicado; usa a média dos 12 últimos e se ajusta sozinho quando sair. ' +
