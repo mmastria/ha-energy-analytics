@@ -49,6 +49,7 @@ const COLUNAS_ROI = GRUPOS_ROI.flatMap(([, cls, cols]) => cols.map(([titulo, f, 
 const NOTA_ROI = '<b>Sem FV</b>: a conta que viria sem o sistema (rede + autoconsumo da casa, na tarifa do mês). ' +
   '<b>Payback descontado pela inflação</b>: o investimento (<b>Inv.</b>) e a economia (<b>Acum. IPCA</b>) são corrigidos pelo IPCA mês a mês; ' +
   '<b>% pago</b>: parte do investimento corrigido já coberta. A economia paga primeiro a geração e depois o armazenamento. Na linha de totais, as colunas de posição mostram o último mês. ' +
+  '<b>*</b>: IPCA do mês ainda não publicado; usa a média dos 12 últimos e se ajusta sozinho quando sair. ' +
   '<b>Prazo</b>: do investimento até o % pago chegar a 100 (a = anos, m = meses). <b>Previsão</b>: usa a economia e o IPCA médios dos 12 meses até cada linha; é estimativa, sem troca de bateria nem perda de rendimento.';
 // '6a+3m' entre dois meses 'AAAA-MM'
 const prazo = (de, ate) => {
@@ -350,6 +351,7 @@ class EnergyPlannerView extends HTMLElement {
     this._page = p;
     if (!this._booted) return;
     this._applyPage();
+    if (p === 'contas' && this._booted && this._pronto) this._loadBills();   // pode ter chegado conta nova
     if (p === 'acomp' && this._pronto) this._loadDay();
   }
   get page() { return this._page; }
@@ -371,6 +373,7 @@ class EnergyPlannerView extends HTMLElement {
     this._diaTimer = setInterval(() => {
       // o ano não se recarrega sozinho: é muita linha para mudar quase nada
       if (!document.hidden && !this.hidden && this._page === 'acomp' && !this.day && this.modo !== 'ano') this._loadDay();
+      if (!document.hidden && !this.hidden && this._page === 'contas' && this._pronto) this._loadBills();
     }, HOJE_MS);
   }
 
@@ -1053,17 +1056,17 @@ class EnergyPlannerView extends HTMLElement {
     try {
       const r = await this._ws('bills_roi');
       this.roi = r.investimento ? r : null;
-      if (r.erro) this.$('billMsg').innerHTML += `<div class="msg warn">${esc(r.erro)}</div>`;
-    } catch (err) {
-      this.roi = null;
-      this.$('billMsg').innerHTML += `<div class="msg warn">Sem o retorno do investimento: ${esc(EnergyPlannerView._erros(err).join('; '))}</div>`;
+      this._roiErro = r.erro;
+    } catch (err) {                       // mantém o último cálculo na tela
+      this._roiErro = `Sem atualizar o payback: ${EnergyPlannerView._erros(err).join('; ')}`;
     }
     this._renderBills();
   }
 
   _resumoRoi() {
+    const aviso = this._roiErro ? `<div class="msg warn">${esc(this._roiErro)}</div>` : '';
     const ult = this.roi && Object.keys(this.roi.linhas).sort().pop();
-    if (!ult) return '';
+    if (!ult) return aviso;
     const l = this.roi.linhas[ult], base = this.roi.investimento.data;
     const quando = k => {
       const v = l[k];
@@ -1072,7 +1075,7 @@ class EnergyPlannerView extends HTMLElement {
       const m = (v.previsao.slice(0, 4) - base.slice(0, 4)) * 12 + (v.previsao.slice(5) - base.slice(5));
       return `<b>${mmaaaa(v.previsao)}</b> (${Math.floor(m / 12)} anos e ${m % 12} meses)`;
     };
-    return `<p><b>Payback descontado pela inflação</b>, contado de ${mmaaaa(base)}: geração ${quando('geracao')}, armazenamento ${quando('armazenamento')}.</p>`;
+    return aviso + `<p><b>Payback descontado pela inflação</b>, contado de ${mmaaaa(base)}: geração ${quando('geracao')}, armazenamento ${quando('armazenamento')}.</p>`;
   }
 
   async _loadHa() {
@@ -1126,7 +1129,8 @@ class EnergyPlannerView extends HTMLElement {
         return `<td class="${col.cls}">${l.economia === null || !fim ? '' : prazo(this.roi.investimento.data, fim)}</td>`;
       }
       if (col.tipo === 'pct') return `<td class="${col.cls}">${v === null ? '' : br(v, 1) + '%'}</td>`;
-      return `<td class="${col.cls}">${v === null || v === undefined ? '' : (v < 0 ? '−' : '') + br(Math.abs(v), 0)}</td>`;
+      const prov = l.ipca_provisorio && col.titulo.includes('IPCA') ? '<span title="IPCA do mês ainda não publicado: média dos 12 últimos">*</span>' : '';
+      return `<td class="${col.cls}">${v === null || v === undefined ? '' : (v < 0 ? '−' : '') + br(Math.abs(v), 0) + prov}</td>`;
     };
     const roiCels = ref => colsRoi.map(col => celRoi(linhasRoi[ref], col)).join('');
     const rows = meses.map(ref => {

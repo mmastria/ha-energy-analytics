@@ -1,6 +1,7 @@
 """Retorno do investimento. Dados e valores sinteticos."""
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "custom_components", "energy_analytics"))
@@ -48,6 +49,27 @@ class Roi(unittest.TestCase):
         self.assertEqual(list(r), ["2030-12", "2031-01", "2031-02"])
         self.assertIsNone(r["2031-01"]["economia"])
         self.assertAlmostEqual(r["2031-01"]["geracao"]["falta"], 1010.0)
+
+    def test_conta_nova_antes_do_ipca_usa_a_media_e_se_ajusta_depois(self):
+        m = ["2031-01", "2031-02"]
+        contas, medidas = [conta(x) for x in m], {x: (100.0, 0.0, 0.0) for x in m}
+        r = roi.calcular(INV, contas, medidas, {"2031-01": 0.01})
+        self.assertTrue(r["2031-02"]["ipca_provisorio"])
+        self.assertAlmostEqual(r["2031-02"]["geracao"]["corrigido"], 1020.1)
+        r = roi.calcular(INV, contas, medidas, {"2031-01": 0.01, "2031-02": 0.0})
+        self.assertFalse(r["2031-02"]["ipca_provisorio"])
+        self.assertAlmostEqual(r["2031-02"]["geracao"]["corrigido"], 1010.0)
+
+    def test_aviso_quando_o_calculo_nao_alcanca_a_ultima_conta(self):
+        contas = [conta("2031-01"), conta("2031-03")]
+        self.assertIn("02/2031", roi.aviso_parada(contas, {"2031-01": {}}))
+        self.assertIsNone(roi.aviso_parada(contas, {"2031-03": {}}))
+
+    def test_ipca_guardado(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            self.assertEqual(roi.ler_ipca(pasta), {})
+            roi.guardar_ipca(pasta, {"2031-01": 0.01})
+            self.assertEqual(roi.ler_ipca(pasta), {"2031-01": 0.01})
 
     def test_sgs(self):
         self.assertEqual(roi.ler_sgs([{"data": "01/02/2031", "valor": "0.80"}]), {"2031-02": 0.008})

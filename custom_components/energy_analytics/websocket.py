@@ -213,7 +213,7 @@ async def ws_bills_roi(hass: HomeAssistant, connection, msg) -> None:
     except (HomeAssistantError, aiohttp.ClientError, TimeoutError, ValueError) as err:
         connection.send_error(msg["id"], "roi_indisponivel", str(err) or type(err).__name__)
         return
-    connection.send_result(msg["id"], {"investimento": inv, "linhas": linhas, "erro": None})
+    connection.send_result(msg["id"], {"investimento": inv, "linhas": linhas, "erro": roi.aviso_parada(contas, linhas)})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/bills_scan"})
