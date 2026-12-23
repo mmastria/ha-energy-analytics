@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 NS = "{http://www.portalfiscal.inf.br/nf3e}"
 MESES = {m: i + 1 for i, m in enumerate("JAN FEV MAR ABR MAI JUN JUL AGO SET OUT NOV DEZ".split())}
-SCHEMA = 1
+SCHEMA = 2  # 2: campos do balanço de créditos (injetado no mês, créditos usados, faturado)
 
 
 def _sha(path):
@@ -48,6 +48,28 @@ def _tipo(desc: str) -> tuple[str, str | None]:
 CREDITO = {"injecao", "bandeira_injetada", "deducao"}
 
 
+def _balanco(c: dict) -> dict:
+    """Balanço do kWh no sistema de compensação (SCEE).
+
+    consumo_kwh = energia fornecida pela rede (o medidor). injetado_kwh / compensado_kwh = energia
+    COMPENSADA na conta (as linhas "Inj."), venha da injeção do mês ou do saldo antigo.
+    injetado_mes_kwh = o que o medidor registrou como injetado no mês: no PDF vem impresso; no XML
+    sai do saldo (atual = anterior + injetado no mês - compensado - expirado), que a NF3e arredonda.
+    creditos_usados_kwh = a parte do compensado que veio do saldo de meses anteriores.
+    faturado_kwh = fornecido - compensado (o kWh que ficou para pagar).
+    """
+    comp = c["injetado_kwh"]
+    c["compensado_kwh"] = comp
+    c["faturado_kwh"] = round(max(c["consumo_kwh"] - comp, 0.0), 4)
+    inj = c.get("injetado_mes_kwh")
+    if inj is None and c.get("saldo_anterior_kwh") is not None and c.get("saldo_creditos_kwh") is not None:
+        inj = round(max(c["saldo_creditos_kwh"] - c["saldo_anterior_kwh"] + comp
+                        + (c.get("creditos_expirados_kwh") or 0), 0.0), 4)
+    c["injetado_mes_kwh"] = inj
+    c["creditos_usados_kwh"] = round(max(comp - inj, 0.0), 4) if inj is not None else None
+    return c
+
+
 def _resumo(c: dict) -> dict:
     it = c["itens"]
     def soma(tipo, comp=None, campo="valor"):
@@ -67,6 +89,7 @@ def _resumo(c: dict) -> dict:
         "credito_te_com_tributos": tar("injecao", "TE", "tarifa_com_tributos"),
         "credito_tusd_com_tributos": tar("injecao", "TUSD", "tarifa_com_tributos"),
     }
+    _balanco(c)
     c["valores"] = {
         "consumo": soma("consumo"),
         "injecao": soma("injecao"),
@@ -145,6 +168,8 @@ def ler_xml(path: str) -> dict | None:
                     "dias": (dt.date.fromisoformat(fim) - dt.date.fromisoformat(ini)).days if ini and fim else None},
         "potencia_geracao_kw": float(g(inf, "vPotInst")) if g(inf, "vPotInst") else None,
         "saldo_creditos_kwh": float(g(saldo, "vSaldAtual")) if g(saldo, "vSaldAtual") else None,
+        "saldo_anterior_kwh": float(g(saldo, "vSaldAnt")) if g(saldo, "vSaldAnt") else None,
+        "creditos_expirados_kwh": float(g(saldo, "vCredExpirado")) if g(saldo, "vCredExpirado") else None,
         "itens": itens,
         "impostos": {"icms": float(g(tot, "vICMS") or 0), "pis": float(g(tot, "vPISEfet") or 0),
                      "cofins": float(g(tot, "vCOFINSEfet") or 0), "ibs": float(g(tot, "vIBS") or 0),
@@ -209,6 +234,8 @@ def ler_texto_pdf(txt: str) -> dict | None:
     c["impostos"] = {"icms": round(sum(i["icms"] * (1 if i["valor"] >= 0 else -1) for i in c["itens"]), 2)}
     sal = re.search(r"Saldo Atualizado no m[êe]s\s+(" + _NUM + ")", txt)
     c["saldo_creditos_kwh"] = _n(sal.group(1)) if sal else None
+    inj = re.search(r"Energia Injetada no m[êe]s\s+(" + _NUM + ")", txt)
+    c["injetado_mes_kwh"] = abs(_n(inj.group(1))) if inj else None
     return _validar(_resumo(c))
 
 
@@ -223,6 +250,19 @@ def ler_conta(base: str) -> dict | None:
         arquivos["pdf"] = {"nome": os.path.basename(base) + ".pdf", "sha256": _sha(base + ".pdf")}
         if c is None:
             c = ler_pdf(base + ".pdf")
+        else:
+            # O XML é a fonte dos valores; o PDF só completa o balanço de créditos, que ele traz
+            # exato (injetado no mês impresso, saldo com 4 casas) e a NF3e não.
+            try:
+                p = ler_pdf(base + ".pdf")
+            except Exception:  # PDF ilegível não derruba a conta lida do XML
+                p = None
+            if p:
+                for k in ("injetado_mes_kwh", "saldo_creditos_kwh"):
+                    if p.get(k) is not None:
+                        c[k] = p[k]
+                if p.get("injetado_mes_kwh") is not None:
+                    _balanco(c)
     if c is None:
         return None
     c["arquivos"] = arquivos
@@ -244,7 +284,8 @@ def montar(pasta: str, anterior: dict | None = None) -> dict:
         try:  # sha e leitura no mesmo try: arquivo ilegivel (permissao, I/O) nao aborta a varredura
             shas = {ext: _sha(f"{caminho}.{ext}") for ext in ("xml", "pdf") if os.path.exists(f"{caminho}.{ext}")}
             velha = antigas.get(ref)
-            if velha and {k: v["sha256"] for k, v in velha.get("arquivos", {}).items()} == shas:
+            mesmos = velha and {k: v["sha256"] for k, v in velha.get("arquivos", {}).items()} == shas
+            if mesmos and (anterior or {}).get("schema") == SCHEMA:
                 # mesmos arquivos: a conta (e a conferencia do usuario) se mantem; identificadores de
                 # versoes antigas do indice (instalacao/nota fiscal) sao descartados
                 contas.append({k: v for k, v in velha.items() if k not in ("instalacao", "nota_fiscal")})
@@ -254,10 +295,12 @@ def montar(pasta: str, anterior: dict | None = None) -> dict:
             falhas.append({"arquivo": b, "motivo": type(e).__name__})
             continue
         if c:
-            # Arquivo novo ou trocado: o que o usuario conferiu era outro conteudo.
-            c["confirmada"] = False
+            # Arquivo novo ou trocado: o que o usuario conferiu era outro conteudo. Mesmos arquivos
+            # relidos so porque o indice e' de um schema antigo: a conferencia se mantem.
+            c["confirmada"] = bool(mesmos and velha.get("confirmada"))
             contas.append(c)
-            novas.append(ref)
+            if not mesmos:
+                novas.append(ref)
     contas.sort(key=lambda c: c["referencia"])
     for c in contas:  # observações de continuidade são recalculadas a cada execução (não ficam no cache)
         v = c["validacao"]

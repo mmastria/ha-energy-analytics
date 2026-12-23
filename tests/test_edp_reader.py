@@ -24,6 +24,7 @@ RUA FICTICIA S/N BAIRRO TESTE                     24/12/2025             26/01/2
 0698  Adicional Bandeira Amarela                                        kWh        175,8485      0,02422540            4,26            0,18            4,26  18,000            0,77      0,01885000
 0699  Adicional Bandeira Amarela Energia Inj.                           kWh        59,6061-      0,02415860           1,44-           0,06-           1,44-  18,000           0,26-      0,01885000
 0807  Contribuição de Ilum. Pública - Lei Municipal                                                                         25,00                                                              0,00000000
+Energia Injetada no mês                    300,0000kWh
 Saldo Atualizado no mês 12,50
 """
 
@@ -71,6 +72,28 @@ class LerXml(unittest.TestCase):
         self.assertEqual(it["tipo"], "bandeira_injetada")
         self.assertLess(it["valor"], 0)
 
+    def test_xml_balanco_de_creditos(self):
+        # sintético: saldo anterior 50, atual 66, compensado 334 -> injetado no mês 350, nada do saldo
+        sal = ('<gSCEE><gSaldoCred><vSaldAnt>50.0000</vSaldAnt><vCredExpirado>0.0000</vCredExpirado>'
+               '<vSaldAtual>66.0000</vSaldAtual></gSaldoCred></gSCEE>\n<det nItem="1">')
+        c = r.ler_xml(self._grava("c.xml", _fix().replace('<det nItem="1">', sal, 1)))
+        self.assertEqual(c["compensado_kwh"], 334)
+        self.assertEqual(c["injetado_mes_kwh"], 350)
+        self.assertEqual(c["creditos_usados_kwh"], 0)
+        self.assertEqual(c["saldo_creditos_kwh"], 66)
+        self.assertEqual(c["faturado_kwh"], 142)
+        # saldo caiu de 100 para 0 e compensou 334: 234 do mês e 100 do saldo
+        sal2 = sal.replace("50.0000", "100.0000").replace("66.0000", "0.0000")
+        c = r.ler_xml(self._grava("d.xml", _fix().replace('<det nItem="1">', sal2, 1)))
+        self.assertEqual(c["injetado_mes_kwh"], 234)
+        self.assertEqual(c["creditos_usados_kwh"], 100)
+
+    def test_xml_sem_saldo(self):
+        c = r.ler_xml(FIX)
+        self.assertIsNone(c["injetado_mes_kwh"])
+        self.assertIsNone(c["creditos_usados_kwh"])
+        self.assertEqual(c["faturado_kwh"], 142)
+
     def test_xml_vazio(self):
         p = self._grava("v.xml", '<nf3eProc xmlns="http://www.portalfiscal.inf.br/nf3e"/>')
         self.assertLess(os.path.getsize(p), 500)
@@ -94,6 +117,14 @@ class LerTexto(unittest.TestCase):
         self.assertTrue(c["validacao"]["ok"], c["validacao"])
         self.assertNotIn("instalacao", c)
         self.assertNotIn("nota_fiscal", c)
+
+    def test_texto_pdf_balanco(self):
+        c = r.ler_texto_pdf(TEXTO_PDF)
+        self.assertEqual(c["injetado_mes_kwh"], 300)
+        self.assertEqual(c["compensado_kwh"], 281)
+        self.assertEqual(c["creditos_usados_kwh"], 0)
+        self.assertEqual(c["faturado_kwh"], 548)
+        self.assertEqual(c["saldo_creditos_kwh"], 12.5)
 
     def test_texto_sem_conta(self):
         self.assertIsNone(r.ler_texto_pdf("nada a ver"))
@@ -126,6 +157,18 @@ class Montar(unittest.TestCase):
         d2 = r.montar(self.tmp, d1)
         self.assertEqual(d2["lidas_agora"], [])
         self.assertTrue(d2["contas"][0]["confirmada"])
+
+    def test_schema_antigo_reler_mantem_confirmada(self):
+        # índice de um schema anterior: relê para ganhar os campos novos, sem perder a conferência
+        self._xml("2026-11", "2026-10-28", "2026-11-26")
+        d1 = r.montar(self.tmp, None)
+        d1["schema"] = 1
+        d1["contas"][0]["confirmada"] = True
+        del d1["contas"][0]["faturado_kwh"]
+        d2 = r.montar(self.tmp, d1)
+        self.assertEqual(d2["lidas_agora"], [])
+        self.assertTrue(d2["contas"][0]["confirmada"])
+        self.assertEqual(d2["contas"][0]["faturado_kwh"], 142)
 
     def test_confirmada_default_false(self):
         self._xml("2026-11", "2026-10-28", "2026-11-26")

@@ -118,7 +118,10 @@ const STYLE = `
   .main td.grid,.main th.grid{border-left:2px solid var(--bg)}
   .main td.soc,.main th.soc{border-left:1px solid var(--divider)}
   .main td.z{color:var(--fg-dim)}
-  .main tr.i th.band{box-shadow:inset 4px 0 0 #ffdf5c} .main tr.p th.band{box-shadow:inset 4px 0 0 #f79a93}
+  /* faixas intermediária (d, f) e ponta (e): fundo translúcido só na coluna da faixa, sobre o --card
+     opaco (a coluna é sticky e o que rola por baixo não pode aparecer) */
+  .main tr.i th.band{background:linear-gradient(rgba(255,223,92,.18),rgba(255,223,92,.18)),var(--card)}
+  .main tr.p th.band{background:linear-gradient(rgba(247,154,147,.22),rgba(247,154,147,.22)),var(--card)}
   .main tr.tot td,.main tr.tot th{font-weight:700;border-top:2px solid var(--divider)}
   .main tr.money td,.main tr.year td{text-align:left;white-space:normal}
   .main tr.money td span,.main tr.year td span{color:var(--fg-dim)}
@@ -144,7 +147,9 @@ const STYLE = `
   table.bills{border-collapse:collapse;width:100%}
   .bills th,.bills td{padding:7px 12px;text-align:left;border-bottom:1px solid var(--divider);font-size:13px;vertical-align:top}
   .bills th{color:var(--fg-dim);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-  .bills td.n{text-align:right;white-space:nowrap}
+  .bills td.n,.bills th.n{text-align:right;white-space:nowrap}
+  .bills th.c{text-align:center}
+  .bills .kw{border-left:1px solid var(--divider)}
   .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;border:1px solid var(--divider)}
   .tag.ok{color:var(--ok);border-color:var(--ok)} .tag.chk{color:var(--warn);border-color:var(--warn)}
   /* diálogo */
@@ -179,7 +184,7 @@ const TEMPLATE = `
   <div class="leg"><span><i style="background:transparent"></i>Fora de ponta</span><span><i style="background:#ffdf5c"></i>Intermediário (d, f)</span><span><i style="background:#f79a93"></i>Ponta (e)</span></div>
   <h2 id="socTitle">SOC da bateria</h2>
   <p class="dim" id="socNote"></p>
-  <label class="opt"><input type="checkbox" id="verGrid" checked> Mostrar grid (kWh por hora, eixo à direita)</label>
+  <label class="opt"><input type="checkbox" id="verGrid"> Mostrar grid (kWh por hora, eixo à direita)</label>
   <div class="card"><div id="socChart" role="img" aria-label="Gráfico do SOC real e estimado, com o grid opcional"></div></div>
 </section>
 <section id="pagePlanner" hidden>
@@ -221,6 +226,7 @@ const TEMPLATE = `
   </div>
   <div id="billMsg"></div>
   <div class="card" style="margin-top:8px"><table class="bills" id="bills"></table></div>
+  <p class="dim"><b>da rede</b>: energia fornecida pela EDP no período, lida no medidor. <b>injetado</b>: o que a casa mandou para a rede no período. <b>compensado</b>: kWh abatidos da conta com créditos, os do próprio mês e, entre parênteses, os que vieram do saldo. <b>saldo</b>: créditos que sobraram para os meses seguintes. <b>cobrado</b>: da rede menos compensado. <b>Total</b>: o valor da conta, com impostos e iluminação pública.</p>
 
   <h2>Notas</h2>
   <div id="notes"></div>
@@ -267,7 +273,7 @@ class EnergyPlannerView extends HTMLElement {
     this._seqDia = 0; this._diaTimer = null; this._dtDia = null;
     this.day = null;             // data escolhida no Acompanhamento; null = hoje (acompanha a virada)
     this.modo = 'dia';           // agrupamento do Acompanhamento: dia | mes | ano
-    this.verGrid = true; this._socSeries = null;   // linhas do grid no gráfico: ligadas ao abrir
+    this.verGrid = false; this._socSeries = null;  // linhas do grid no gráfico: desligadas ao abrir
     this.Db = null; this._rb = null;   // base fixa (2027 em diante): dados e simulação em cache
     this._chart = null; this._echarts = null; this._ro = null; this._socOpt = null;
     this._page = 'acomp'; this._scroll = {};
@@ -1000,10 +1006,19 @@ class EnergyPlannerView extends HTMLElement {
       else if (v.ok) st = '<span class="tag ok">ok</span>';
       else st = `<span class="tag chk">a conferir</span>${(v.observacoes || []).map(o => `<div class="dim">${esc(o)}</div>`).join('')}` +
         (adm ? `<div><button type="button" class="sec" data-ref="${esc(c.referencia)}">Confirmar</button></div>` : '');
-      return `<tr><td>${esc(c.referencia)}</td><td>${dmy(p.inicio)} – ${dmy(p.fim)}</td><td class="n">${br(Number(c.consumo_kwh) || 0, 0)}</td>` +
-        `<td class="n">${brl(Number(c.total) || 0)}</td><td>${esc((c.fonte || '').toUpperCase())}</td><td>${st}</td></tr>`;
+      // kWh do balanço de créditos (edp_reader._balanco); conta lida antes do schema 2 não os tem: "—"
+      const k = v => (v === null || v === undefined || !isFinite(Number(v)) ? '—' : br(Number(v), 0));
+      const doSaldo = Number(c.creditos_usados_kwh) > 0.5 ? `<small class="dim"> (${br(Number(c.creditos_usados_kwh), 0)} do saldo)</small>` : '';
+      return `<tr><td>${esc(c.referencia)}</td><td>${dmy(p.inicio)} – ${dmy(p.fim)}</td>` +
+        `<td class="n kw">${k(c.consumo_kwh)}</td><td class="n">${k(c.injetado_mes_kwh)}</td>` +
+        `<td class="n">${k(c.compensado_kwh ?? c.injetado_kwh)}${doSaldo}</td><td class="n">${k(c.saldo_creditos_kwh)}</td>` +
+        `<td class="n"><b>${k(c.faturado_kwh)}</b></td>` +
+        `<td class="n kw">${brl(Number(c.total) || 0)}</td><td>${esc((c.fonte || '').toUpperCase())}</td><td>${st}</td></tr>`;
     }).join('');
-    this.$('bills').innerHTML = `<thead><tr><th>Referência</th><th>Período</th><th class="n">kWh</th><th class="n">Total</th><th>Origem</th><th>Validação</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="dim">Nenhuma conta lida.</td></tr>'}</tbody>`;
+    this.$('bills').innerHTML = '<thead><tr><th rowspan="2">Referência</th><th rowspan="2">Período</th><th colspan="5" class="c kw">kWh</th>' +
+      '<th rowspan="2" class="n kw">Total</th><th rowspan="2">Origem</th><th rowspan="2">Validação</th></tr>' +
+      '<tr><th class="n kw">da rede</th><th class="n">injetado</th><th class="n">compensado</th><th class="n">saldo</th><th class="n">cobrado</th></tr></thead>' +
+      `<tbody>${rows || '<tr><td colspan="10" class="dim">Nenhuma conta lida.</td></tr>'}</tbody>`;
   }
 
   async _afterBillsChange() {
