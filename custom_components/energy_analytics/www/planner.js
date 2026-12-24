@@ -7,13 +7,13 @@
  * `energy_analytics/planner_rules` (rules.RULES). Aqui ficam só rótulos e explicações.
  *
  * H1: `set hass` só guarda a referência. Nenhum callWS/render fora dos eventos da própria tela (o card
- * "Agora" lê `hass.states` por um timer próprio).
+ * "Agora" lê `hass.states` por um timer próprio e, sem amostras, pede o histórico recente da rede).
  * Não usa ECharts (tabelas bastam).
  */
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, socNaCurva, mesesAte, errosDasContas, creditoAnterior, valoresAgora, casaPareada} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, socNaCurva, mesesAte, errosDasContas, creditoAnterior, valoresAgora, casaPareada, AGORA} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -22,7 +22,9 @@ const PLANNER_MAX_DAYS = 366;
 const MIN_DATE_FALLBACK = '2024-01-01';
 const CONTAS_DESDE = '2015-01';          // 1ª linha da aba Contas EDP
 const HOJE_MS = 5 * 60 * 1000;            // o recorder fecha uma linha nova a cada 5 min
-const AGORA_MS = 2000;                    // card "Agora": relê hass.states (sem callWS)
+const AGORA_MS = 2000;                    // card "Agora": relê hass.states
+const HIST_MS = 90 * 1000;                // histórico da rede pedido quando a casa está sem valor
+const HIST_INTERVALO_MS = 10 * 1000;      // no máximo um pedido desses a cada tanto
 const FAIXA_TR = ['', '', '', 'i', 'p', 'i', ''];   // destaque intermediário/ponta por faixa
 const MODOS = [['dia', 'Dia'], ['mes', 'Mês'], ['ano', 'Ano']];
 // curvas de SOC (validadas para o fundo escuro): estimado claro ao fundo, real por cima
@@ -339,7 +341,7 @@ class EnergyPlannerView extends HTMLElement {
     this._seqDia = 0; this._diaTimer = null; this._dtDia = null;
     this.day = null;             // data escolhida no Acompanhamento; null = hoje (acompanha a virada)
     this.modo = 'dia';           // agrupamento do Acompanhamento: dia | mes | ano
-    this._casa = casaPareada(); this._casaAgora = null;   // card "Agora"
+    this._casa = casaPareada(); this._casaAgora = null; this._histEm = 0;   // card "Agora"
     this.verGrid = false; this._socSeries = null;  // linhas do grid no gráfico: desligadas ao abrir
     this.Db = null; this._rb = null;   // base fixa (2027 em diante): dados e simulação em cache
     this._chart = null; this._echarts = null; this._ro = null; this._socOpt = null;
@@ -390,10 +392,8 @@ class EnergyPlannerView extends HTMLElement {
       if (!document.hidden && !this.hidden && this._page === 'contas' && this._pronto) this._loadBills();
     }, HOJE_MS);
     // a casa precisa do histórico curto da rede: amostra sempre, desenha só com a tela visível
-    this._agoraTimer = setInterval(() => {
-      this._casaAgora = this._casa(this._hass && this._hass.states, Date.now());
-      if (!document.hidden && !this.hidden) this._renderAgora();
-    }, AGORA_MS);
+    this._agoraTimer = setInterval(() => this._tickAgora(), AGORA_MS);
+    this._tickAgora();
   }
 
   disconnectedCallback() {
@@ -414,6 +414,28 @@ class EnergyPlannerView extends HTMLElement {
   }
 
   /* ---------- card "Agora" ------------------------------------------------------------------- */
+  _tickAgora() {
+    this._casaAgora = this._casa(this._hass && this._hass.states, Date.now());
+    if (document.hidden || this.hidden) return;
+    this._renderAgora();
+    if (this._casaAgora === null) this._semearCasa();
+  }
+
+  // Sem amostras ainda (tela recém-aberta ou retomada): busca a rede recente no HA.
+  async _semearCasa() {
+    const rede = this._hass && this._hass.states[AGORA.rede];
+    const fim = Date.parse(rede && rede.last_updated);
+    if (!Number.isFinite(fim) || Date.now() - this._histEm < HIST_INTERVALO_MS) return;
+    this._histEm = Date.now();
+    try {
+      const r = await this._hass.callWS({type: 'history/history_during_period', start_time: new Date(fim - HIST_MS).toISOString(),
+        entity_ids: [AGORA.rede], minimal_response: true, no_attributes: true, significant_changes_only: false});
+      this._casa.semear(r && r[AGORA.rede]);
+      this._casaAgora = this._casa(this._hass.states, Date.now());
+      this._renderAgora();
+    } catch (e) { /* sem histórico, a casa aparece quando as amostras do próprio card bastarem */ }
+  }
+
   _renderAgora() {
     const el = this.$('agora');
     if (!el || this._page !== 'acomp') return;

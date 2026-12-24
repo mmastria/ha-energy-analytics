@@ -325,9 +325,11 @@ const CASA_BURACO_MS = 10000;   // sem amostrar por mais que isso (aba suspensa)
 
 // Devolve (states, relógio do navegador em ms) -> W | null. Chamar a cada poucos segundos. Os instantes
 // comparados são os `last_updated` do HA; o relógio do navegador só serve para achar buraco.
+// `.semear(lista)` junta o histórico recente da rede (resposta de `history/history_during_period`,
+// [{s, lu em segundos}]) para haver valor logo ao abrir ou voltar à tela.
 export function casaPareada() {
   let amostras = [], visto = null;
-  return (states, relogio) => {
+  const casa = (states, relogio) => {
     if (visto !== null && relogio - visto > CASA_BURACO_MS) amostras = [];
     visto = relogio;
     const eRede = states?.[AGORA.rede], eInv = states?.[AGORA.inversor];
@@ -342,4 +344,10 @@ export function casaPareada() {
     const inversor = leitura(states, AGORA.inversor);
     return rede === null || inversor === null ? null : Math.max(0, inversor + rede);
   };
+  casa.semear = lista => {
+    const antigas = (lista || []).map(h => ({t: Math.round(h.lu * 1000), v: leitura({x: {state: h.s}}, 'x')}))
+      .filter(a => Number.isFinite(a.t));
+    amostras = [...antigas, ...amostras].sort((a, b) => a.t - b.t);
+  };
+  return casa;
 }

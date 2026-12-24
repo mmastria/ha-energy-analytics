@@ -391,3 +391,15 @@ test('card Agora: variação pequena aparece em 15 s; salto grande espera o inve
   assert.ok(Math.abs(grande.find(s => s[0] === 112)[1] - 1000) <= 2);
   assert.ok(Math.abs(grande.find(s => s[0] === 134)[1] - 4000) <= 2);
 });
+
+test('card Agora: o histórico da rede dá valor na primeira abertura, sem pico falso', () => {
+  const st = (s, v) => ({state: String(v), last_updated: new Date(s * 1000).toISOString()});
+  // inversor lido em 80 (antes da nuvem, em 90) e rede já depois dela
+  const states = {[AGORA.inversor]: st(80, 6000), [AGORA.rede]: st(100, 3200)};
+  const casa = casaPareada();
+  assert.equal(casa(states, 0), null);
+  casa.semear([{s: '-1200', lu: 10}, {s: '-1200', lu: 76}, {s: '3200', lu: 92}, {s: '3200', lu: 100}]);
+  assert.equal(casa(states, 100), 4800);
+  casa.semear(undefined);
+  assert.equal(casa(states, 200), 4800);
+});
