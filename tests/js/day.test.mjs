@@ -383,3 +383,11 @@ test('card Agora: sem histórico ainda, ou depois de um buraco, a casa fica sem 
   assert.equal(casa(de(100000, 100000), 2000), 1500);  // inversor relido: pareia na hora
   assert.equal(casa(de(100000, 160000), 60000), null); // 58 s sem amostrar: descarta o histórico
 });
+
+test('card Agora: variação pequena aparece em 15 s; salto grande espera o inversor', () => {
+  const pequena = simular([[0, 6000]], cada6(200, t => (t < 90 ? -5000 : -4700)), 200);
+  assert.ok(Math.abs(pequena.find(s => s[0] === 112)[1] - 1300) <= 2);
+  const grande = simular([[0, 6000]], cada6(200, t => (t < 90 ? -5000 : -2000)), 200);
+  assert.ok(Math.abs(grande.find(s => s[0] === 112)[1] - 1000) <= 2);
+  assert.ok(Math.abs(grande.find(s => s[0] === 134)[1] - 4000) <= 2);
+});

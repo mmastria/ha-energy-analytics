@@ -247,7 +247,7 @@ const TEMPLATE = `
   <label class="opt"><input type="checkbox" id="verGrid"> Mostrar grid (kWh por hora, eixo à direita)</label>
   <div class="card"><div id="socChart" role="img" aria-label="Gráfico do SOC real e estimado, com o grid opcional"></div></div>
   <h2>Agora</h2>
-  <p class="dim">Valores ao vivo, qualquer que seja a data escolhida acima. <b>Casa</b> é a saída do inversor mais o que vem da rede (ou menos o que vai para ela), com as duas lidas no mesmo instante: pode atrasar até meio minuto.</p>
+  <p class="dim">Valores ao vivo, qualquer que seja a data escolhida acima. <b>Casa</b> é a saída do inversor mais o que vem da rede (ou menos o que vai para ela), atrasa cerca de 15 s; num salto grande da rede, até 35 s, esperando o inversor.</p>
   <div class="card agora" id="agora"></div>
 </section>
 <section id="pagePlanner" hidden>

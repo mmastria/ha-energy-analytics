@@ -314,10 +314,13 @@ export function valoresAgora(states) {
 }
 
 // Casa = saída do inversor + rede com sinal, mas o inversor é lido a cada ~30 s e a rede a cada ~6 s:
-// somar as leituras correntes mistura instantes (nuvem passando -> consumo falso). Por isso a rede usada
-// é a do instante da leitura do inversor; com o inversor sem mudar há mais de CASA_ATRASO_MS, a de
-// CASA_ATRASO_MS atrás (até lá uma mudança dele já teria chegado).
-export const CASA_ATRASO_MS = 35000;
+// somar as leituras correntes mistura instantes (nuvem passando -> consumo falso). Nunca se usa rede
+// anterior à leitura do inversor. Com ele sem mudar, a rede usada é a de CASA_ATRASO_MS atrás; se ela
+// difere em mais de CASA_SALTO_W da rede já confirmada (a de CASA_ESPERA_MS atrás, quando uma mudança do
+// inversor já teria chegado), espera a confirmação.
+export const CASA_ATRASO_MS = 15000;
+export const CASA_ESPERA_MS = 35000;
+export const CASA_SALTO_W = 500;
 const CASA_BURACO_MS = 10000;   // sem amostrar por mais que isso (aba suspensa): o histórico não vale
 
 // Devolve (states, relógio do navegador em ms) -> W | null. Chamar a cada poucos segundos. Os instantes
@@ -331,11 +334,11 @@ export function casaPareada() {
     const tRede = Date.parse(eRede?.last_updated), tInv = Date.parse(eInv?.last_updated);
     if (!Number.isFinite(tRede) || !Number.isFinite(tInv)) return null;
     if (!amostras.length || tRede > amostras[amostras.length - 1].t) amostras.push({t: tRede, v: leitura(states, AGORA.rede)});
-    const corte = tRede - CASA_ATRASO_MS;     // tRede ~ agora no relógio do HA
+    const corte = tRede - CASA_ESPERA_MS;     // tRede ~ agora no relógio do HA
     while (amostras.length > 1 && amostras[1].t <= corte) amostras.shift();
-    const alvo = Math.max(tInv, corte);
-    let rede = null;
-    for (const a of amostras) if (a.t <= alvo) rede = a.v;
+    const redeEm = alvo => { let v = null; for (const a of amostras) if (a.t <= alvo) v = a.v; return v; };
+    const firme = redeEm(Math.max(tInv, corte)), nova = redeEm(Math.max(tInv, tRede - CASA_ATRASO_MS));
+    const rede = firme !== null && nova !== null && Math.abs(nova - firme) <= CASA_SALTO_W ? nova : firme;
     const inversor = leitura(states, AGORA.inversor);
     return rede === null || inversor === null ? null : Math.max(0, inversor + rede);
   };
