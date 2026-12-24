@@ -6,13 +6,14 @@
  * no tema escuro do painel. Faixas, padrões e passos das regras NÃO estão aqui: vêm de
  * `energy_analytics/planner_rules` (rules.RULES). Aqui ficam só rótulos e explicações.
  *
- * H1: `set hass` só guarda a referência. Nenhum callWS/render fora dos eventos da própria tela.
+ * H1: `set hass` só guarda a referência. Nenhum callWS/render fora dos eventos da própria tela (o card
+ * "Agora" lê `hass.states` por um timer próprio).
  * Não usa ECharts (tabelas bastam).
  */
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, socNaCurva, mesesAte, errosDasContas, creditoAnterior} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, socNaCurva, mesesAte, errosDasContas, creditoAnterior, valoresAgora} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -21,6 +22,7 @@ const PLANNER_MAX_DAYS = 366;
 const MIN_DATE_FALLBACK = '2024-01-01';
 const CONTAS_DESDE = '2015-01';          // 1ª linha da aba Contas EDP
 const HOJE_MS = 5 * 60 * 1000;            // o recorder fecha uma linha nova a cada 5 min
+const AGORA_MS = 2000;                    // card "Agora": relê hass.states (sem callWS)
 const FAIXA_TR = ['', '', '', 'i', 'p', 'i', ''];   // destaque intermediário/ponta por faixa
 const MODOS = [['dia', 'Dia'], ['mes', 'Mês'], ['ano', 'Ano']];
 // curvas de SOC (validadas para o fundo escuro): estimado claro ao fundo, real por cima
@@ -174,6 +176,11 @@ const STYLE = `
   .seg button:last-child{border-radius:0 6px 6px 0}
   .seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#04202e}
   #socChart{height:340px;width:100%}
+  /* card dos valores ao vivo */
+  .agora{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px;padding:14px 16px}
+  .agora span{display:block;color:var(--fg-dim);font-size:12px}
+  .agora b{font-size:24px;font-weight:500;white-space:nowrap}
+  .agora b small{font-size:13px;margin-left:6px}
   label.opt{display:inline-flex;align-items:center;gap:8px;margin:0 0 8px;cursor:pointer}
   .leg{display:flex;gap:18px;margin:8px 0;color:var(--fg-dim);font-size:12px}
   .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid var(--divider)}
@@ -239,6 +246,9 @@ const TEMPLATE = `
   <p class="dim" id="socNote"></p>
   <label class="opt"><input type="checkbox" id="verGrid"> Mostrar grid (kWh por hora, eixo à direita)</label>
   <div class="card"><div id="socChart" role="img" aria-label="Gráfico do SOC real e estimado, com o grid opcional"></div></div>
+  <h2>Agora</h2>
+  <p class="dim">Valores ao vivo, qualquer que seja a data escolhida acima. <b>Casa</b> é a saída do inversor mais o que vem da rede (ou menos o que vai para ela).</p>
+  <div class="card agora" id="agora"></div>
 </section>
 <section id="pagePlanner" hidden>
   <h1>Energia por faixa horária com as regras da bateria</h1>
@@ -363,6 +373,7 @@ class EnergyPlannerView extends HTMLElement {
     this.$('pagePlanner').hidden = this._page !== 'planner';
     this.$('pageContas').hidden = this._page !== 'contas';
     this.scrollTop = this._scroll[this._page] || 0;
+    this._renderAgora();
   }
 
   connectedCallback() {
@@ -377,10 +388,11 @@ class EnergyPlannerView extends HTMLElement {
       if (!document.hidden && !this.hidden && this._page === 'acomp' && !this.day && this.modo !== 'ano') this._loadDay();
       if (!document.hidden && !this.hidden && this._page === 'contas' && this._pronto) this._loadBills();
     }, HOJE_MS);
+    this._agoraTimer = setInterval(() => { if (!document.hidden && !this.hidden) this._renderAgora(); }, AGORA_MS);
   }
 
   disconnectedCallback() {
-    clearTimeout(this._runTimer); clearTimeout(this._dtTimer); clearTimeout(this._dtDia); clearInterval(this._diaTimer);
+    clearTimeout(this._runTimer); clearTimeout(this._dtTimer); clearTimeout(this._dtDia); clearInterval(this._diaTimer); clearInterval(this._agoraTimer);
     if (this._ro) { this._ro.disconnect(); this._ro = null; }
     if (this._chart) { this._chart.dispose(); this._chart = null; }
     this._booted = false;
@@ -394,6 +406,24 @@ class EnergyPlannerView extends HTMLElement {
     const l = err && ((err.error && err.error.erros) || err.erros);
     if (Array.isArray(l) && l.length) return l;
     return [(err && (err.message || (err.error && err.error.message))) || String(err || 'erro desconhecido')];
+  }
+
+  /* ---------- card "Agora" ------------------------------------------------------------------- */
+  _renderAgora() {
+    const el = this.$('agora');
+    if (!el || this._page !== 'acomp') return;
+    const v = valoresAgora(this._hass && this._hass.states);
+    const kw = w => (w === null ? '—' : `${br(Math.abs(w) / 1000, 2)} kW`);
+    const item = (rot, valor, cor, extra = '') => `<div><span>${rot}</span><b${cor ? ` style="color:${cor}"` : ''}>${valor}${extra ? `<small>${extra}</small>` : ''}</b></div>`;
+    const cap = this._spec.capacidade ? this.A.capacidade : null;
+    const bat = v.bateria === null ? '' : (Math.abs(v.bateria) < 20 ? 'parada' : (v.bateria > 0 ? 'carregando' : 'descarregando'));
+    const html = item('SOC da bateria', v.soc === null ? '—' : `${br(v.soc)}%`, '', v.soc === null || !cap ? '' : `${br(v.soc * cap / 100, 1)} kWh`) +
+      item('Casa consumindo', kw(v.casa)) +
+      item('Exportando para a rede', kw(v.exportando), '#5fd4c4') +
+      item('Importando da rede', kw(v.importando), COR.gridReal) +
+      item('Geração solar', kw(v.solar), COR.est) +
+      item('Bateria', kw(v.bateria), COR.real, bat);
+    if (el.innerHTML !== html) el.innerHTML = html;
   }
 
   /* ---------- eventos ------------------------------------------------------------------------ */

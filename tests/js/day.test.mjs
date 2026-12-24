@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumoDoDia, socNaCurva, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, mesesAte, errosDasContas, creditoAnterior } from '../../custom_components/energy_analytics/www/planner_day.js';
+import { resumoDoDia, socNaCurva, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, mesesAte, errosDasContas, creditoAnterior, valoresAgora, AGORA } from '../../custom_components/energy_analytics/www/planner_day.js';
 import { simulate, BANDS, GROUPS } from '../../custom_components/energy_analytics/www/planner_sim.js';
 import { criarDados, regras } from './fixture_sintetica.mjs';
 
@@ -333,4 +333,18 @@ test('crédito do mês anterior atravessa o ano e é null quando não há o dado
   assert.equal(creditoAnterior(porMes, '2026-01'), 0);
   assert.equal(creditoAnterior(porMes, '2026-02'), null);
   assert.equal(creditoAnterior(porMes, '2026-05'), null);
+});
+
+test('card Agora: casa e rede saem do sinal da potência da rede', () => {
+  const st = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [AGORA[k], {state: String(v)}]));
+  const exporta = valoresAgora(st({soc: 97, bateria: 0, inversor: 6000, solar: 6000, rede: -4900}));
+  assert.deepEqual(exporta, {soc: 97, casa: 1100, exportando: 4900, importando: 0, solar: 6000, bateria: 0});
+  const importa = valoresAgora(st({soc: 20, bateria: -500, inversor: 800, solar: 0, rede: 300}));
+  assert.deepEqual(importa, {soc: 20, casa: 1100, exportando: 0, importando: 300, solar: 0, bateria: -500});
+});
+
+test('card Agora: sensor indisponível vira null, nunca zero', () => {
+  const v = valoresAgora({[AGORA.rede]: {state: 'unavailable'}, [AGORA.inversor]: {state: '500'}});
+  assert.deepEqual(v, {soc: null, casa: null, exportando: null, importando: null, solar: null, bateria: null});
+  assert.equal(valoresAgora(undefined).soc, null);
 });

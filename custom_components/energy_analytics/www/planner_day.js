@@ -284,3 +284,30 @@ export function errosDasContas(contas) {
     }];
   }));
 }
+
+/* ---------- card "Agora": valores ao vivo do HA ---------- */
+// Entidades da instância (hardcode, como BACKUP_ENTITIES no const.py). Potências em W.
+export const AGORA = {
+  soc: 'sensor.batteries_state_of_capacity',
+  bateria: 'sensor.batteries_charge_discharge_power',   // + carrega, − descarrega
+  inversor: 'sensor.inverter_active_power',             // saída CA do inversor
+  solar: 'sensor.inverter_input_power',                 // geração dos painéis (CC)
+  rede: 'sensor.pwm_grid_power_signed',                 // + importa, − exporta
+};
+
+// states = hass.states. null = sem leitura. Casa = saída do inversor + rede (o que entra na casa).
+export function valoresAgora(states) {
+  const num = id => {
+    const s = states?.[id]?.state;
+    return s === undefined || s === null || s === '' || !Number.isFinite(Number(s)) ? null : Number(s);
+  };
+  const rede = num(AGORA.rede), inversor = num(AGORA.inversor);
+  return {
+    soc: num(AGORA.soc),
+    casa: rede === null || inversor === null ? null : Math.max(0, inversor + rede),
+    exportando: rede === null ? null : Math.max(0, -rede),
+    importando: rede === null ? null : Math.max(0, rede),
+    solar: num(AGORA.solar),
+    bateria: num(AGORA.bateria),
+  };
+}

@@ -72,6 +72,8 @@ Aba padrão: o que aconteceu num **dia, mês ou ano**, ao lado do estimado.
 - **Base histórica**: até 31/12/2026 é o período da aba Planner (padrão: últimos 365 dias). De 2027
   em diante é o ano de **2026**, com as regras aplicadas; mudar datas no Planner não altera o
   Acompanhamento, e o período padrão do Planner passa a ser 2026.
+- **Agora** (abaixo do gráfico): valores ao vivo, relidos a cada 2 s do próprio HA — SOC, consumo da
+  casa (saída do inversor + rede), exportado e importado da rede, geração solar e carga/descarga da bateria.
 - **Gráfico de SOC**: estimado (amarelo, ao fundo) e real (azul). Dia: de 00:00 a 24:00, estimado de
   hora em hora (média do grupo), real a cada 5 min (linha suavizada; o balão mostra o medido).
   Mês e ano: o **dia médio** do período, de 00:00 a 24:00 (média de cada horário).
