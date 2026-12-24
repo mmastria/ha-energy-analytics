@@ -295,19 +295,48 @@ export const AGORA = {
   rede: 'sensor.pwm_grid_power_signed',                 // + importa, − exporta
 };
 
-// states = hass.states. null = sem leitura. Casa = saída do inversor + rede (o que entra na casa).
+const leitura = (states, id) => {
+  const s = states?.[id]?.state;
+  return s === undefined || s === null || s === '' || !Number.isFinite(Number(s)) ? null : Number(s);
+};
+
+// states = hass.states. null = sem leitura. A casa não sai daqui: ver casaPareada.
 export function valoresAgora(states) {
-  const num = id => {
-    const s = states?.[id]?.state;
-    return s === undefined || s === null || s === '' || !Number.isFinite(Number(s)) ? null : Number(s);
-  };
-  const rede = num(AGORA.rede), inversor = num(AGORA.inversor);
+  const num = id => leitura(states, id);
+  const rede = num(AGORA.rede);
   return {
     soc: num(AGORA.soc),
-    casa: rede === null || inversor === null ? null : Math.max(0, inversor + rede),
     exportando: rede === null ? null : Math.max(0, -rede),
     importando: rede === null ? null : Math.max(0, rede),
     solar: num(AGORA.solar),
     bateria: num(AGORA.bateria),
+  };
+}
+
+// Casa = saída do inversor + rede com sinal, mas o inversor é lido a cada ~30 s e a rede a cada ~6 s:
+// somar as leituras correntes mistura instantes (nuvem passando -> consumo falso). Por isso a rede usada
+// é a do instante da leitura do inversor; com o inversor sem mudar há mais de CASA_ATRASO_MS, a de
+// CASA_ATRASO_MS atrás (até lá uma mudança dele já teria chegado).
+export const CASA_ATRASO_MS = 35000;
+const CASA_BURACO_MS = 10000;   // sem amostrar por mais que isso (aba suspensa): o histórico não vale
+
+// Devolve (states, relógio do navegador em ms) -> W | null. Chamar a cada poucos segundos. Os instantes
+// comparados são os `last_updated` do HA; o relógio do navegador só serve para achar buraco.
+export function casaPareada() {
+  let amostras = [], visto = null;
+  return (states, relogio) => {
+    if (visto !== null && relogio - visto > CASA_BURACO_MS) amostras = [];
+    visto = relogio;
+    const eRede = states?.[AGORA.rede], eInv = states?.[AGORA.inversor];
+    const tRede = Date.parse(eRede?.last_updated), tInv = Date.parse(eInv?.last_updated);
+    if (!Number.isFinite(tRede) || !Number.isFinite(tInv)) return null;
+    if (!amostras.length || tRede > amostras[amostras.length - 1].t) amostras.push({t: tRede, v: leitura(states, AGORA.rede)});
+    const corte = tRede - CASA_ATRASO_MS;     // tRede ~ agora no relógio do HA
+    while (amostras.length > 1 && amostras[1].t <= corte) amostras.shift();
+    const alvo = Math.max(tInv, corte);
+    let rede = null;
+    for (const a of amostras) if (a.t <= alvo) rede = a.v;
+    const inversor = leitura(states, AGORA.inversor);
+    return rede === null || inversor === null ? null : Math.max(0, inversor + rede);
   };
 }

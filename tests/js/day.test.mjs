@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumoDoDia, socNaCurva, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, mesesAte, errosDasContas, creditoAnterior, valoresAgora, AGORA } from '../../custom_components/energy_analytics/www/planner_day.js';
+import { resumoDoDia, socNaCurva, grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, mesesAte, errosDasContas, creditoAnterior, valoresAgora, casaPareada, AGORA } from '../../custom_components/energy_analytics/www/planner_day.js';
 import { simulate, BANDS, GROUPS } from '../../custom_components/energy_analytics/www/planner_sim.js';
 import { criarDados, regras } from './fixture_sintetica.mjs';
 
@@ -335,16 +335,51 @@ test('crédito do mês anterior atravessa o ano e é null quando não há o dado
   assert.equal(creditoAnterior(porMes, '2026-05'), null);
 });
 
-test('card Agora: casa e rede saem do sinal da potência da rede', () => {
+test('card Agora: rede separada em exportado e importado pelo sinal', () => {
   const st = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [AGORA[k], {state: String(v)}]));
-  const exporta = valoresAgora(st({soc: 97, bateria: 0, inversor: 6000, solar: 6000, rede: -4900}));
-  assert.deepEqual(exporta, {soc: 97, casa: 1100, exportando: 4900, importando: 0, solar: 6000, bateria: 0});
-  const importa = valoresAgora(st({soc: 20, bateria: -500, inversor: 800, solar: 0, rede: 300}));
-  assert.deepEqual(importa, {soc: 20, casa: 1100, exportando: 0, importando: 300, solar: 0, bateria: -500});
+  assert.deepEqual(valoresAgora(st({soc: 97, bateria: 0, solar: 6000, rede: -4900})),
+    {soc: 97, exportando: 4900, importando: 0, solar: 6000, bateria: 0});
+  assert.deepEqual(valoresAgora(st({soc: 20, bateria: -500, solar: 0, rede: 300})),
+    {soc: 20, exportando: 0, importando: 300, solar: 0, bateria: -500});
 });
 
 test('card Agora: sensor indisponível vira null, nunca zero', () => {
-  const v = valoresAgora({[AGORA.rede]: {state: 'unavailable'}, [AGORA.inversor]: {state: '500'}});
-  assert.deepEqual(v, {soc: null, casa: null, exportando: null, importando: null, solar: null, bateria: null});
+  const v = valoresAgora({[AGORA.rede]: {state: 'unavailable'}});
+  assert.deepEqual(v, {soc: null, exportando: null, importando: null, solar: null, bateria: null});
   assert.equal(valoresAgora(undefined).soc, null);
+  assert.equal(casaPareada()({[AGORA.rede]: {state: 'unavailable'}}, 0), null);
+});
+
+// inversor lido a cada 30 s, rede a cada 6 s; `em` e a troca do inversor em segundos
+function simular(inv, rede, ate) {
+  const casa = casaPareada(), saida = [];
+  const vale = (serie, t) => serie.filter(([em]) => em <= t).at(-1);
+  const st = ([em, v]) => ({state: String(v), last_updated: new Date(em * 1000).toISOString()});
+  for (let t = 0; t <= ate; t += 2) {
+    saida.push([t, casa({[AGORA.inversor]: st(vale(inv, t)), [AGORA.rede]: st(vale(rede, t))}, t * 1000)]);
+  }
+  return saida;
+}
+const cada6 = (ate, fn) => Array.from({length: Math.floor(ate / 6) + 1}, (_, i) => [i * 6, fn(i * 6) + (i % 2)]);
+
+test('card Agora: nuvem com o inversor atrasado não inventa consumo', () => {
+  // casa fixa em 4800 W; o inversor cai de 6000 para 1600 em t=90, mas só é relido em t=114
+  const saida = simular([[0, 6000], [114, 1600]], cada6(240, t => (t < 90 ? -1200 : 3200)), 240);
+  for (const [t, v] of saida.filter(([t]) => t >= 40)) assert.ok(Math.abs(v - 4800) <= 2, `t=${t}: ${v}`);
+});
+
+test('card Agora: inversor estável acompanha a casa com atraso, sem congelar', () => {
+  const saida = simular([[0, 6000]], cada6(200, t => (t < 90 ? -5000 : -2000)), 200);
+  const em = t => saida.find(s => s[0] === t)[1];
+  assert.ok(Math.abs(em(80) - 1000) <= 2);
+  assert.ok(Math.abs(em(150) - 4000) <= 2);
+});
+
+test('card Agora: sem histórico ainda, ou depois de um buraco, a casa fica sem valor', () => {
+  const st = (lu, v) => ({state: String(v), last_updated: new Date(lu).toISOString()});
+  const casa = casaPareada();
+  const de = (tInv, tRede) => ({[AGORA.inversor]: st(tInv, 1000), [AGORA.rede]: st(tRede, 500)});
+  assert.equal(casa(de(0, 100000), 0), null);          // a rede que valia na leitura do inversor não foi vista
+  assert.equal(casa(de(100000, 100000), 2000), 1500);  // inversor relido: pareia na hora
+  assert.equal(casa(de(100000, 160000), 60000), null); // 58 s sem amostrar: descarta o histórico
 });

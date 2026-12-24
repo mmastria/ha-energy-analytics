@@ -13,7 +13,7 @@
 // Mesma query (?v=...) deste módulo vai no planner_sim.js (import estático não carregaria a query).
 const Q = new URL(import.meta.url).search;
 const {simulate, BANDS, GROUPS} = await import(new URL('./planner_sim.js' + Q, import.meta.url).href);
-const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, socNaCurva, mesesAte, errosDasContas, creditoAnterior, valoresAgora} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
+const {grupoDaData, celula, meiasHorasSemDado, intervalo, passo, resumoDoPeriodo, seriesSoc, valorEm, suavizar, periodoBase, grupoDoEstimado, faixaEixo, socNaCurva, mesesAte, errosDasContas, creditoAnterior, valoresAgora, casaPareada} = await import(new URL('./planner_day.js' + Q, import.meta.url).href);
 
 const DAY = 864e5;
 const YEAR = 365;
@@ -247,7 +247,7 @@ const TEMPLATE = `
   <label class="opt"><input type="checkbox" id="verGrid"> Mostrar grid (kWh por hora, eixo à direita)</label>
   <div class="card"><div id="socChart" role="img" aria-label="Gráfico do SOC real e estimado, com o grid opcional"></div></div>
   <h2>Agora</h2>
-  <p class="dim">Valores ao vivo, qualquer que seja a data escolhida acima. <b>Casa</b> é a saída do inversor mais o que vem da rede (ou menos o que vai para ela).</p>
+  <p class="dim">Valores ao vivo, qualquer que seja a data escolhida acima. <b>Casa</b> é a saída do inversor mais o que vem da rede (ou menos o que vai para ela), com as duas lidas no mesmo instante: pode atrasar até meio minuto.</p>
   <div class="card agora" id="agora"></div>
 </section>
 <section id="pagePlanner" hidden>
@@ -339,6 +339,7 @@ class EnergyPlannerView extends HTMLElement {
     this._seqDia = 0; this._diaTimer = null; this._dtDia = null;
     this.day = null;             // data escolhida no Acompanhamento; null = hoje (acompanha a virada)
     this.modo = 'dia';           // agrupamento do Acompanhamento: dia | mes | ano
+    this._casa = casaPareada(); this._casaAgora = null;   // card "Agora"
     this.verGrid = false; this._socSeries = null;  // linhas do grid no gráfico: desligadas ao abrir
     this.Db = null; this._rb = null;   // base fixa (2027 em diante): dados e simulação em cache
     this._chart = null; this._echarts = null; this._ro = null; this._socOpt = null;
@@ -388,7 +389,11 @@ class EnergyPlannerView extends HTMLElement {
       if (!document.hidden && !this.hidden && this._page === 'acomp' && !this.day && this.modo !== 'ano') this._loadDay();
       if (!document.hidden && !this.hidden && this._page === 'contas' && this._pronto) this._loadBills();
     }, HOJE_MS);
-    this._agoraTimer = setInterval(() => { if (!document.hidden && !this.hidden) this._renderAgora(); }, AGORA_MS);
+    // a casa precisa do histórico curto da rede: amostra sempre, desenha só com a tela visível
+    this._agoraTimer = setInterval(() => {
+      this._casaAgora = this._casa(this._hass && this._hass.states, Date.now());
+      if (!document.hidden && !this.hidden) this._renderAgora();
+    }, AGORA_MS);
   }
 
   disconnectedCallback() {
@@ -418,7 +423,7 @@ class EnergyPlannerView extends HTMLElement {
     const cap = this._spec.capacidade ? this.A.capacidade : null;
     const bat = v.bateria === null ? '' : (Math.abs(v.bateria) < 20 ? 'parada' : (v.bateria > 0 ? 'carregando' : 'descarregando'));
     const html = item('SOC da bateria', v.soc === null ? '—' : `${br(v.soc)}%`, '', v.soc === null || !cap ? '' : `${br(v.soc * cap / 100, 1)} kWh`) +
-      item('Casa consumindo', kw(v.casa)) +
+      item('Casa consumindo', kw(this._casaAgora), '', this._casaAgora === null && v.soc !== null ? 'medindo…' : '') +
       item('Exportando para a rede', kw(v.exportando), '#5fd4c4') +
       item('Importando da rede', kw(v.importando), COR.gridReal) +
       item('Geração solar', kw(v.solar), COR.est) +
