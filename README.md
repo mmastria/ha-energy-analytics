@@ -1,6 +1,6 @@
 # Energy Analytics
 
-Painel do Home Assistant com três abas, todas lendo `states` e `statistics*` pela sessão do
+Painel do Home Assistant com quatro abas, todas lendo `states` e `statistics*` pela sessão do
 **recorder** (**somente `SELECT`**):
 
 - **Acompanhamento** (1ª aba) — um dia como aconteceu, por faixa horária, com a média estimada
@@ -8,6 +8,7 @@ Painel do Home Assistant com três abas, todas lendo `states` e `statistics*` pe
 - **Planner** — simula as regras de carga/descarga da bateria sobre os dados horários
   reais, com preço do kWh vindo das **contas da EDP**; as regras ficam em 16 entidades
   `number`/`switch`. Ver [Planner](#planner).
+- **Contas EDP** — as contas mês a mês, comparadas com a rede medida pelo HA. Ver [Contas EDP](#contas-edp).
 - **Analytics** — sobrepõe **perfis diários de 24 h** das entidades do **painel de Energia**.
 
 As seções de [Tela do Analytics](#tela-do-analytics) em diante descrevem o Analytics, que serve para comparar o **formato** do dia — quando a casa consome, não quanto no mês. Para os
@@ -127,8 +128,9 @@ meses com PDF) abre o arquivo em outra janela por uma URL assinada pelo HA, vál
 
 Device **Energy Analytics Planner**, `entity_category: config`, valores guardados no `Store` da
 integração (sobrevivem a restart). Escrever numa entidade e "Aplicar às regras" são o **mesmo
-caminho** (`rules.async_aplicar`): valida, grava, atualiza as 16 entidades. **Nada consome essas
-entidades ainda** — são o insumo das automações.
+caminho** (`rules.async_aplicar`): valida, grava, atualiza as 16 entidades. A partir delas a
+integração publica `sensor.planner_piso_soc` e `sensor.planner_fase_descarga`, que as automações da
+bateria seguem; a integração em si **não escreve no inversor**.
 
 | entidade | padrão | faixa |
 |---|---|---|
@@ -407,6 +409,9 @@ custom_components/energy_analytics/
   planner_data.py   horas, previsão Solcast, custo por dia (planner_data)
   holidays.py       dia útil (feriados nacionais + estado/cidade de São Paulo)
   edp_reader.py     leitor das contas (XML NF3e, PDF por pypdf) e contas.json
+  sensor.py control.py control_calc.py   piso de SOC e fase da descarga em tempo real
+  bills_ha.py       rede medida pelo HA no período de cada conta
+  roi.py            payback descontado pela inflação (IPCA)
   bills_api.py      upload (view), serviço ler_contas, confirmação
   services.yaml     o serviço ler_contas
   energy_tree.py    árvore lida AO VIVO do manager do painel de Energia

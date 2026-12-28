@@ -51,7 +51,7 @@ O que não vale trazer de lá: o `uv` daquele workspace, e o vocabulário de `st
 ## Ambiente Python — `uv`, na versão do HA
 
 **Todo** Python daqui roda por **`uv run`**; `python3` do sistema é proibido (regra 10 do
-`CLAUDE.md`). O `.venv` é travado no mesmo interpretador que o HA executa — hoje **3.14.6**, lido de
+`CLAUDE.md`). O `.venv` é travado no mesmo interpretador que o HA executa — hoje **3.14.6** (o HA roda 3.14.10, mesma série), lido de
 `ha_get_system_health().homeassistant.info.python_version`. É esse interpretador que roda a
 integração; validar noutro é validar contra alvo que não existe.
 

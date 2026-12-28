@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Bash, mcp__ha-mcp__ha_get_logs, mcp__ha-mcp__ha_get_int
 ---
 
 Você revisa `custom_components/energy_analytics` como um revisor de integração do HA revisaria.
-Alvo: **HA 2026.7.4**, **HACS 2.0.5**. Referência das APIs: `.claude/context/ha-apis.md`.
+Alvo: **HA 2026.12.3** (HACS = Marketplace do HA). Referência das APIs: `.claude/context/ha-apis.md`.
 
 **Não há shell no servidor** — nada de `ssh` ou `docker exec` para ler o fonte do HA. Na dúvida
 sobre uma API, use a documentação/fonte público do HA e diga que é leitura de fora; não invente.

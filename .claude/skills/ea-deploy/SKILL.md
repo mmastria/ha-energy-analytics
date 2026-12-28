@@ -44,7 +44,8 @@ Versão nova (tag)? Use a skill **`ea-release`** em vez de empurrar solto.
 ```
 ha_get_hacs_info(action="search", query="energy analytics", category="integration")
 ```
-Compare `available_version` com `git rev-parse --short HEAD`. Ainda igual ao antigo = o HACS não
+Compare `available_version` com a tag da release nova (`gh release list --limit 1`). Tag sem release não
+aparece aqui. Ainda igual ao antigo = o HACS não
 releu o repositório; espere e repita (ele tem cache) ou peça ao usuário um "Atualizar informações"
 no HACS.
 

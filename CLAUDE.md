@@ -12,8 +12,8 @@ diários de 24 h** das entidades do painel de Energia (5 fontes + 28 devices), l
 Serve para comparar o **formato** do dia (quando a casa consome), não o total do mês. Totais por
 dia/mês/ano são do painel de Energia oficial do HA.
 
-O painel tem **três abas**: **Acompanhamento** (1ª, padrão: dia/mês/ano real x estimado, tabela e gráfico de SOC), **Planner**
-e **Analytics** (o painel original). As duas primeiras são o mesmo elemento (`planner.js`). O Planner
+O painel tem **quatro abas**: **Acompanhamento** (1ª, padrão: dia/mês/ano real x estimado, tabela, gráfico de SOC e card Agora), **Planner**, **Contas EDP**
+e **Analytics** (o painel original). As três primeiras são o mesmo elemento (`planner.js`). O Planner
 simula **no navegador** as regras de carga/descarga da bateria sobre os dados horários reais, expõe
 as regras como **16 entidades** `number`/`switch` e lê as **contas da EDP** de `/media/EDP`
 (XML NF3e ou PDF) para dar preço ao kWh. Decisões e exceções de 2026-12-17: `decisions.md`.
@@ -84,10 +84,10 @@ CI (`.github/workflows/validate.yml`): só `hacs/action` + `hassfest`. Nenhum ro
 |---|---|
 | `/ea-env` | confere o Python do `.venv` contra o do HA; recria se divergir |
 | `/ea-deploy` | push + `ha_manage_hacs(download)` + restart (com confirmação) |
-| `/ea-verify [quick\|full]` | prova de runtime: carregou, abas Acompanhamento/Planner/Analytics, WS (`tree`/`series`/`planner_*`/`bills*`), 16 entidades, upload |
+| `/ea-verify [quick\|full]` | prova de runtime: carregou, abas Acompanhamento/Planner/Contas EDP/Analytics, WS (`tree`/`series`/`planner_*`/`bills*`), 16 entidades, upload |
 | `/ea-logs [n]` | logs do HA filtrados pela integração (`ha_get_logs`) |
 | `/ea-parity [entidade] [de] [ate]` | compara o WS `series` com o Flask (porta 8766) |
-| `/ea-release` | bump do `version` em `manifest.json`, `const.VERSION` **e** `pyproject.toml` + commit + tag + push |
+| `/ea-release` | bump do `version` em `manifest.json`, `const.VERSION` **e** `pyproject.toml` + commit + tag + push + **release no GitHub** |
 
 ## Fluxo de uma consulta
 
@@ -100,7 +100,7 @@ analytics.js  hass.callWS("energy_analytics/series", {entities, from, to, source
        └─ hass.async_add_executor_job(_assemble)  executor GERAL — fit.fit() por série e por média
 ```
 
-Planner (aba 1): `planner.js` chama `planner_rules` + `planner_data {from,to}`
+Planner (aba 2): `planner.js` chama `planner_rules` + `planner_data {from,to}`
 (`websocket.ws_planner_data` → `planner_data.fetch`: SQL no executor do recorder, contas e montagem
 no geral) e **simula no navegador** (`planner_sim.js`). "Aplicar às regras" → `planner_apply` →
 `rules.async_aplicar` (único caminho de escrita; o `number`/`switch` também passa por ele) →
@@ -112,14 +112,15 @@ Detalhe (SQL por fonte, contexto de 3 h, bucketização, módulos do Planner): `
 ## Estrutura
 
 ```
-custom_components/energy_analytics/    a integração (19 .py + services.yaml + translations/ + www/)
+custom_components/energy_analytics/    a integração (24 .py + services.yaml + translations/ + www/)
   Analytics:  series.py fit.py* palette.py* tree.py labels.py energy_tree.py recorder_db.py
   Planner:    rules.py number.py switch.py entity_base.py planner_data.py holidays.py
-              edp_reader.py bills_api.py
+              edp_reader.py bills_api.py bills_ha.py roi.py
+              control.py control_calc.py sensor.py   (piso de SOC e fase da descarga)
   comum:      __init__.py config_flow.py const.py websocket.py        (* = não editar)
   www/panel.js          invólucro: barra de abas, monta as telas (H1)
   www/analytics.js      o painel original, movido sem mudança de lógica (invariantes 7b–11, H1)
-  www/planner.js        abas Acompanhamento e Planner (tabelas, regras, contas, upload)
+  www/planner.js        abas Acompanhamento, Planner e Contas EDP (tabelas, regras, contas, upload)
   www/planner_sim.js    porte do sim.js do protótipo (paridade numérica)
   www/planner_day.js    resumo por faixa (dia/mês/ano) e curvas de SOC (Acompanhamento)
   www/echarts.esm.min.js   ECharts 5.6.1 ESM vendorizado (~1 MB, sem CDN; só o Analytics usa)
@@ -147,27 +148,27 @@ Roteamento completo: **`.claude/HARNESS.md`**. Comece por lá em tarefa não-tri
 | acesso, entrega, versões, HACS | `.claude/context/ha-host.md` |
 | "por que isso é assim?" | `.claude/context/decisions.md` |
 
-## Estado (conferido 2026-08-02 pelo `ha-mcp`; Planner ainda **não** implantado)
+## Estado (conferido 2026-12-28 pelo `ha-mcp`)
 
-O código do Planner (versão **0.6.0**, branch `planner-2026-12-17`) está escrito e testado nas partes
-puras, mas **nunca rodou no HA**: view, entidades, WS e telas só se provam depois do `/ea-deploy` +
-`/ea-verify`. Falta também criar a automação **"EDP / Lê Contas"** (folder_watcher em `/media/EDP`
-→ `energy_analytics.ler_contas`). O bloco abaixo descreve o que estava instalado em 2026-08-02.
+**`v0.12.8` instalada e em uso**, pelo HACS, como repositório custom `mmastria/ha-energy-analytics`
+(id `1319738301`), em HA **2026.12.3**. Instalada em 2026-12-24 13:11; último início do HA em
+2026-12-27 13:45. Entry `01KZ02TX29DT3TPGX56BV0NC0G`, `state: loaded`, `options: {max_days: 15}`, sem
+erro da integração no log.
 
-Instalada **pelo HACS** como repositório custom `mmastria/ha-energy-analytics`, HACS id
-`1319738301`, `installed_version: v0.1.1`. O HACS resolve por **tag** (release publicada); sem
-release ele cairia para o branch default e a versão viraria o SHA do commit.
+- **18 entidades** `planner_*`, todas disponíveis: as 16 de regra + `sensor.planner_piso_soc` e
+  `sensor.planner_fase_descarga`, que as automações da bateria seguem (ver `decisions.md`).
+- Automação **"EDP / Lê Contas"** criada e ligada (última execução em 2026-12-23).
+- **Toda versão precisa de release publicada no GitHub, não só de tag.** O HACS oferece a última
+  *release*: entre a v0.4.0 e a v0.12.8 só houve tags, e ele seguia oferecendo a `v0.4.0`. Ver `ea-release`.
+- O GitHub desativa o workflow `Validate` sozinho depois de um tempo sem atividade
+  (`disabled_inactivity`), e aí nem o push o dispara. Reativar: `gh workflow enable Validate`.
 
-Entry `01KZ02TX29DT3TPGX56BV0NC0G`, `state: loaded`, `options: {max_days: 15}`, HA 2026.7.4.
-
-**Runtime provado por completo em 2026-08-02** (`/ea-verify` passos 1–5): painel na sidebar, custom
-element montado, os dois comandos WS de ponta a ponta, gráfico traçado com eixo e descarte
-corretos, triângulos ◀ ▶ deslocando as datas, console sem erro do painel, e reload 2× sem
-`Overwriting panel`.
+O `/ea-verify` completo foi feito em 2026-08-02 (v0.1.1, só Analytics). Na conferência de 2026-12-28 as telas
+**não** foram abertas no navegador.
 
 ## Ambiente
 
-- **`uv` é obrigatório** (regra 10). `.venv` travado em **3.14.6** = o Python do HA; `pyproject.toml`
+- **`uv` é obrigatório** (regra 10). `.venv` travado em **3.14.6** (mesma série do HA, que roda 3.14.10); `pyproject.toml`
   fixa `requires-python`, e `.python-version` + `uv.lock` são versionados. O `.venv` é descartável:
   `uv sync` refaz. Conferir/recriar: **`/ea-env`**.
 - **Primeira (e única) dependência: `pypdf`** (leitura das contas em PDF), versão exata
