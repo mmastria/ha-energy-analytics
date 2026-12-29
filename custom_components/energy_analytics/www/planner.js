@@ -242,12 +242,12 @@ const TEMPLATE = `
     <span class="status" id="todayInfo" role="status"></span>
   </div>
   <div id="todayMsg"></div>
-  <div class="card"><table class="main acomp" id="today"></table></div>
-  <div class="leg"><span><i style="background:transparent"></i>Fora de ponta</span><span><i style="background:#ffdf5c"></i>Intermediário (d, f)</span><span><i style="background:#f79a93"></i>Ponta (e)</span></div>
   <h2 id="socTitle">SOC da bateria</h2>
   <p class="dim" id="socNote"></p>
   <label class="opt"><input type="checkbox" id="verGrid"> Mostrar grid (kWh por hora, eixo à direita)</label>
   <div class="card"><div id="socChart" role="img" aria-label="Gráfico do SOC real e estimado, com o grid opcional"></div></div>
+  <div class="card" style="margin-top:12px"><table class="main acomp" id="today"></table></div>
+  <div class="leg"><span><i style="background:transparent"></i>Fora de ponta</span><span><i style="background:#ffdf5c"></i>Intermediário (d, f)</span><span><i style="background:#f79a93"></i>Ponta (e)</span></div>
   <h2>Agora</h2>
   <p class="dim">Valores ao vivo, qualquer que seja a data escolhida acima. <b>Casa</b> é a saída do inversor mais o que vem da rede (ou menos o que vai para ela), atrasa cerca de 15 s; num salto grande da rede, até 35 s, esperando o inversor.</p>
   <div class="card agora" id="agora"></div>

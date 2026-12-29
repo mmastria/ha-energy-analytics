@@ -12,7 +12,7 @@ diários de 24 h** das entidades do painel de Energia (5 fontes + 28 devices), l
 Serve para comparar o **formato** do dia (quando a casa consome), não o total do mês. Totais por
 dia/mês/ano são do painel de Energia oficial do HA.
 
-O painel tem **quatro abas**: **Acompanhamento** (1ª, padrão: dia/mês/ano real x estimado, tabela, gráfico de SOC e card Agora), **Planner**, **Contas EDP**
+O painel tem **quatro abas**: **Acompanhamento** (1ª, padrão: dia/mês/ano real x estimado: gráfico de SOC, tabela e card Agora), **Planner**, **Contas EDP**
 e **Analytics** (o painel original). As três primeiras são o mesmo elemento (`planner.js`). O Planner
 simula **no navegador** as regras de carga/descarga da bateria sobre os dados horários reais, expõe
 as regras como **16 entidades** `number`/`switch` e lê as **contas da EDP** de `/media/EDP`

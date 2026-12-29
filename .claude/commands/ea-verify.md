@@ -35,7 +35,7 @@ Use a **extensão do Chrome** (`claude-in-chrome`), não o Playwright: ela reapr
 usuário. O Playwright sobe perfil limpo e cai no `/auth/authorize` — e login com senha não é coisa
 que se faça por automação.
 
-- navegar para `http://homeassistant:8123/energy-analytics` — abre na última aba usada (na primeira vez, **Acompanhamento**); a
+- navegar para `http://homeassistant:8123/energy-analytics` — abre sempre em **Acompanhamento** (1ª aba); a
   aba **Analytics** carrega o `analytics.js`/ECharts só quando é aberta
 - **Energy Analytics** na sidebar, com `mdi:chart-bell-curve-cumulative` (só admin vê). Ela é longa:
   **role até o fim** antes de dizer que não está lá

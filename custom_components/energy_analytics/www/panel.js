@@ -2,7 +2,7 @@
  *
  * É o elemento registrado na sidebar (const.PANEL_ELEMENT, module_url = este arquivo). Só desenha a
  * barra de abas e hospeda as duas telas:
- *   - Acompanhamento, Planner e Contas EDP -> planner.js (`energy-planner-view`); a 1ª é a padrão
+ *   - Acompanhamento, Planner e Contas EDP -> planner.js (`energy-planner-view`); a 1ª abre ao carregar
  *   - Analytics -> analytics.js (`energy-analytics-view`), importado só na PRIMEIRA abertura da
  *                  aba (é ele que puxa o ECharts, ~1 MB)
  *
@@ -13,7 +13,6 @@
 // Mesma query (?v=...) deste módulo vai nos irmãos, para o cache-busting do HA valer para todos.
 const Q = new URL(import.meta.url).search;
 
-const LS_TAB = 'energy_analytics.aba';
 const TABS = [['acomp', 'Acompanhamento'], ['planner', 'Planner'], ['contas', 'Contas EDP'], ['analytics', 'Analytics']];
 // Acompanhamento, Planner e Contas EDP são o mesmo elemento (planner.js), que troca de página por `page`.
 const VIEW = id => (id === 'analytics' ? 'analytics' : 'planner');
@@ -84,24 +83,12 @@ class EnergyAnalyticsPanel extends HTMLElement {
       const b = e.target.closest('button[data-tab]');
       if (b) this.select(b.dataset.tab);
     });
-    this.select(this._readTab());
-  }
-
-  _readTab() {
-    try {
-      const t = localStorage.getItem(LS_TAB);
-      return TABS.some(([id]) => id === t) ? t : 'acomp';
-    } catch (e) { return 'acomp'; }
-  }
-
-  _saveTab(t) {
-    try { localStorage.setItem(LS_TAB, t); } catch (e) { /* sem persistência é aceitável */ }
+    this.select(TABS[0][0]);   // ao carregar, sempre a 1ª aba
   }
 
   select(id) {
     this._tab = id;
     this.dataset.tab = id;
-    this._saveTab(id);
     for (const [t] of TABS) this.shadowRoot.getElementById('tab-' + t).setAttribute('aria-selected', String(t === id));
     const view = VIEW(id);
     for (const [k, v] of Object.entries(this._views)) v.hidden = k !== view;
