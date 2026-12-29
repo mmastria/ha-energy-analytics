@@ -148,14 +148,14 @@ Roteamento completo: **`.claude/HARNESS.md`**. Comece por lá em tarefa não-tri
 | acesso, entrega, versões, HACS | `.claude/context/ha-host.md` |
 | "por que isso é assim?" | `.claude/context/decisions.md` |
 
-## Estado (conferido 2026-12-28 pelo `ha-mcp`)
+## Estado (conferido 2026-12-29 pelo `ha-mcp`)
 
-**`v0.12.8` instalada e em uso**, pelo HACS, como repositório custom `mmastria/ha-energy-analytics`
-(id `1319738301`), em HA **2026.12.3**. Instalada em 2026-12-24 13:11; último início do HA em
-2026-12-27 13:45. Entry `01KZ02TX29DT3TPGX56BV0NC0G`, `state: loaded`, `options: {max_days: 15}`, sem
+**`v0.12.9` instalada e em uso**, pelo HACS, como repositório custom `mmastria/ha-energy-analytics`
+(id `1319738301`), em HA **2026.12.3**. Instalada em 2026-12-29; último início do HA em
+2026-12-29 11:15. Entry `01KZ02TX29DT3TPGX56BV0NC0G`, `state: loaded`, `options: {max_days: 15}`, sem
 erro da integração no log.
 
-- **18 entidades** `planner_*`, todas disponíveis: as 16 de regra + `sensor.planner_piso_soc` e
+- **18 entidades** `planner_*`, todas disponíveis em 2026-12-28: as 16 de regra + `sensor.planner_piso_soc` e
   `sensor.planner_fase_descarga`, que as automações da bateria seguem (ver `decisions.md`).
 - Automação **"EDP / Lê Contas"** criada e ligada (última execução em 2026-12-23).
 - **Toda versão precisa de release publicada no GitHub, não só de tag.** O HACS oferece a última
