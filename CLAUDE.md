@@ -148,11 +148,11 @@ Roteamento completo: **`.claude/HARNESS.md`**. Comece por lá em tarefa não-tri
 | acesso, entrega, versões, HACS | `.claude/context/ha-host.md` |
 | "por que isso é assim?" | `.claude/context/decisions.md` |
 
-## Estado (conferido 2026-12-29 pelo `ha-mcp`)
+## Estado (conferido 2026-12-30 pelo `ha-mcp`)
 
-**`v0.12.9` instalada e em uso**, pelo HACS, como repositório custom `mmastria/ha-energy-analytics`
-(id `1319738301`), em HA **2026.12.3**. Instalada em 2026-12-29; último início do HA em
-2026-12-29 11:15. Entry `01KZ02TX29DT3TPGX56BV0NC0G`, `state: loaded`, `options: {max_days: 15}`, sem
+**`v0.12.10` instalada e em uso**, pelo HACS, como repositório custom `mmastria/ha-energy-analytics`
+(id `1319738301`), em HA **2026.12.3**. Instalada em 2026-12-30; último início do HA em
+2026-12-30 10:49. Entry `01KZ02TX29DT3TPGX56BV0NC0G`, `state: loaded`, `options: {max_days: 15}`, sem
 erro da integração no log.
 
 - **18 entidades** `planner_*`, todas disponíveis em 2026-12-28: as 16 de regra + `sensor.planner_piso_soc` e
@@ -163,8 +163,8 @@ erro da integração no log.
 - O GitHub desativa o workflow `Validate` sozinho depois de um tempo sem atividade
   (`disabled_inactivity`), e aí nem o push o dispara. Reativar: `gh workflow enable Validate`.
 
-O `/ea-verify` completo foi feito em 2026-08-02 (v0.1.1, só Analytics). Na conferência de 2026-12-28 as telas
-**não** foram abertas no navegador.
+O `/ea-verify` completo foi feito em 2026-08-02 (v0.1.1, só Analytics). Em 2026-12-30 só a ordem dos blocos do
+Acompanhamento foi conferida no navegador.
 
 ## Ambiente
 
